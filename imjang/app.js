@@ -47,8 +47,8 @@
   /* ---------- 건물 목록 ---------- */
   /* 건물 목록은 인터넷에 올려 두지 않는다. 받은 파일을 한 번 가져오면 이 휴대폰에 보관된다. */
   function setB(d) {
-    B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [] }; });
-    hasCat = d.b.some(function (x) { return x.length > 7; });
+    B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [], vn: x[11] || 0, vt: x[12] || 0 }; });
+    hasCat = d.b.some(function (x) { return x.length > 11; });
     $('oldfile').classList.toggle('hide', hasCat);
     $('imp').classList.add('hide');
     $('impinfo').textContent = '건물 ' + B.length + '곳 (' + (d.v || '') + ' 기준)';
@@ -69,10 +69,11 @@
   }
   function vOf(b, V) { return V[b.custom ? 'c:' + b.custom : bkey(b.dong, b.jibun)] || null; }
   function md(ts) { var d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate(); }
+  /* 임장한 것으로 보는 기준(12-23 사장님): 매물장에 주인이나 임차인 전화번호가 적혀 있는 줄. 앱 기록은 따로 표시한다. */
   function inCat(b, V) {
     if (!cat) return true;
-    if (cat === 'v') return !!vOf(b, V);
-    if (cat === 'n') return !vOf(b, V);
+    if (cat === 'v') return b.vn > 0;
+    if (cat === 'n') return !(b.vn > 0);
     return b[cat] > 0;
   }
   function renderCats(arr, V) {
@@ -107,7 +108,8 @@
     if (b.r) t.push('<em class="t r">월세 ' + b.r + '</em>');
     if (b.s) t.push('<em class="t s">매매 ' + b.s + '</em>');
     if (b.y) t.push('<em class="t y">예비 ' + b.y + '</em>');
-    if (v) { var n = Object.keys(v.hos).length; t.push('<em class="t v">✓ 임장 ' + md(v.last) + (n ? ' · ' + n + '곳' : '') + '</em>'); }
+    if (b.vn) t.push('<em class="t v">✓ 임장 ' + b.vn + (b.vt > b.vn ? '/' + b.vt : '') + '</em>');
+    if (v) t.push('<em class="t a">앱 기록 ' + md(v.last) + '</em>');
     return t.length ? '<span class="tg">' + t.join('') + '</span>' : '';
   }
   function drawPins(arr, V) {
@@ -115,7 +117,7 @@
     layer.clearLayers();
     arr.forEach(function (b) {
       if (b.la == null) return;
-      var v = vOf(b, V), cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
+      var v = b.vn > 0, cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
       var html = '<div class="pin ' + cls + (v ? ' vis' : '') + '">' + (v ? '✓' : (n || '')) + '</div>';
       L.marker([b.la, b.lo], { title: bname(b) + (v ? ' (임장함)' : ''), zIndexOffset: v ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
         .addTo(layer).on('click', function () { choose(b); });
@@ -136,13 +138,14 @@
   function renderHos() {
     var el = $('hos'); if (!cur) { el.innerHTML = ''; return; }
     var b = findB(cur.id), V = visits(), v = b ? vOf(b, V) : null, seen = v ? v.hos : {}, list = [], had = {};
-    (b && b.hos || []).forEach(function (h) { list.push([h[0], h[1]]); had[h[0]] = 1; });
-    Object.keys(seen).forEach(function (h) { if (!had[h]) list.push([h, '']); });
+    (b && b.hos || []).forEach(function (h) { list.push([h[0], h[1], h[2]]); had[h[0]] = 1; });
+    Object.keys(seen).forEach(function (h) { if (!had[h]) list.push([h, '', 0]); });
     el.innerHTML = list.map(function (h) {
       var lab = (h[1].indexOf('r') >= 0 ? '월세' : '') + (h[1] === 'rs' ? '·' : '') + (h[1].indexOf('s') >= 0 ? '매매' : '');
-      return '<button type="button" data-h="' + esc(h[0]) + '" class="' + (seen[h[0]] ? 'vis' : '') + '">' + (seen[h[0]] ? '✓ ' : '') + esc(h[0]) + (lab ? '<small>' + lab + '</small>' : '') + '</button>';
+      if (seen[h[0]]) lab += (lab ? ' · ' : '') + '앱 기록';
+      return '<button type="button" data-h="' + esc(h[0]) + '" class="' + (h[2] ? 'vis' : '') + '">' + (h[2] ? '✓ ' : '') + esc(h[0]) + (lab ? '<small>' + lab + '</small>' : '') + '</button>';
     }).join('');
-    $('hosmsg').textContent = list.length ? '매물장에 있는 호실입니다. ✓는 임장한 곳입니다. 누르면 바로 시작합니다.' : '';
+    $('hosmsg').textContent = list.length ? '매물장에 있는 호실입니다. ✓는 매물장에 주인이나 임차인 전화번호가 있는 곳입니다. 누르면 바로 시작합니다.' : '';
   }
 
   /* ---------- 내 위치 ---------- */
