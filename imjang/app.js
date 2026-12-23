@@ -309,16 +309,21 @@
   function markSent() { st.sentAt = Date.now(); persist(); renderRecs(); }
   function share() {
     if (!st.recs.length && !st.marks.length) { toast('보낼 기록이 없습니다.'); return; }
-    var name = '임장기록_' + ymd(Date.now()).replace(/-/g, '') + '_' + hm(Date.now()).replace(':', '') + '.json';
-    var blob = new Blob([JSON.stringify(payload(), null, 1)], { type: 'application/json' });
-    var file; try { file = new File([blob], name, { type: 'application/json' }); } catch (e) {}
-    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: name }).then(markSent).catch(function () {});
-      return;
+    /* 안드로이드 크롬은 .json 파일 공유를 받아 주지 않아 글 파일(.txt)로 보낸다. 내용은 그대로 JSON이다. */
+    var name = '임장기록_' + ymd(Date.now()).replace(/-/g, '') + '_' + hm(Date.now()).replace(':', '') + '.txt';
+    var blob = new Blob([JSON.stringify(payload(), null, 1)], { type: 'text/plain' });
+    function down() {
+      var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+      setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+      markSent(); toast('기록 파일을 휴대폰 다운로드 폴더에 저장했습니다.');
     }
-    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
-    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
-    markSent(); toast('기록 파일을 내려받았습니다.');
+    var file; try { file = new File([blob], name, { type: 'text/plain' }); } catch (e) {}
+    var ok = false; try { ok = !!(file && navigator.canShare && navigator.canShare({ files: [file] })); } catch (e) {}
+    if (!ok) { down(); return; }
+    navigator.share({ files: [file], title: name }).then(function () { markSent(); toast('보냈습니다.'); }, function (e) {
+      if (e && e.name === 'AbortError') { toast('보내기를 취소했습니다.'); return; }
+      down();
+    });
   }
   function copy() {
     var t = asText(); if (!t) { toast('복사할 기록이 없습니다.'); return; }
