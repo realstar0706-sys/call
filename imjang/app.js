@@ -55,8 +55,8 @@
   /* ---------- 건물 목록 ---------- */
   /* 건물 목록은 인터넷에 올려 두지 않는다. 받은 파일을 한 번 가져오면 이 휴대폰에 보관된다. */
   function setB(d) {
-    B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [], vn: x[11] || 0, vt: x[12] || 0 }; });
-    hasCat = d.b.some(function (x) { return x.length > 11; });
+    B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [], vn: x[11] || 0, vt: x[12] || 0, on: x[13] || 0, onh: x[14] || [] }; });
+    hasCat = d.b.some(function (x) { return x.length > 13; });
     $('oldfile').classList.toggle('hide', hasCat);
     $('imp').classList.add('hide');
     $('impinfo').textContent = '건물 ' + B.length + '곳 (' + (d.v || '') + ' 기준)';
@@ -87,13 +87,13 @@
   /* 임장 단계(12-23 사장님 정의).
      d 임장완료: 전화번호를 확보했다(매물장에 주인이나 임차인 전화번호가 있다).
      p 임장진행: 실제 임장을 가서 진행이 시작됐다(앱에 기록이 있다). 필요정보 수집현황을 함께 보여 준다.
-     n 임장필요: 아무것도 하지 않았고 온라인 임장만 된 상태(매물장 줄이나 예비매물 자료는 있다).
+     n 임장필요: 아무것도 하지 않았고 온라인 임장만 된 상태(공부용 자료에 실려 사장님 눈에 한 번 이상 보였다. 매물장에 올린 줄도 본 것으로 친다).
      x 무임장: 온라인 임장도 하지 않았고 건물 기초정보만 있다.
      건물은 매물장 줄이 모두 완료면 완료, 일부만 완료이거나 앱 기록이 있으면 진행, 아니면 필요. */
   function stage(b, V) {
     if (b.vt > 0 && b.vn >= b.vt) return 'd';
     if (b.vn > 0 || vOf(b, V)) return 'p';
-    if (b.vt > 0 || b.r || b.s || b.y) return 'n';
+    if (b.on || b.vt > 0) return 'n';
     return 'x';
   }
   function inCat(b, V) {
