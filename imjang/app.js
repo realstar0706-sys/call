@@ -15,6 +15,9 @@
   var pick = { status: '', tags: {}, src: '' };
   var editId = null;
   var map, layer, meMarker;
+  var cat = '';         // 분류 단추: '' 전체, r 월세, s 매매, y 예비, v 임장함, n 임장 전
+  var hasCat = false;
+  var CATS = [['', '전체'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['v', '임장함'], ['n', '임장 전']];
 
   function load() {
     try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.recs) return s; } catch (e) {}
@@ -44,32 +47,77 @@
   /* ---------- 건물 목록 ---------- */
   /* 건물 목록은 인터넷에 올려 두지 않는다. 받은 파일을 한 번 가져오면 이 휴대폰에 보관된다. */
   function setB(d) {
-    B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6] }; });
+    B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [] }; });
+    hasCat = d.b.some(function (x) { return x.length > 7; });
+    $('oldfile').classList.toggle('hide', hasCat);
     $('imp').classList.add('hide');
     $('impinfo').textContent = '건물 ' + B.length + '곳 (' + (d.v || '') + ' 기준)';
     renderList();
   }
   function allB() { return B.concat(st.custom.map(function (c) { return { dong: c.dong || '새 건물', la: c.la, lo: c.lo, name: c.name, jibun: c.jibun || '', use: '직접 등록', fl: '', custom: c.id }; })); }
+  function bkey(dong, jibun) { return String(dong || '').split(' ').pop() + '|' + String(jibun || '').replace(/\s+/g, ''); }
+  /* 임장 기록이 있는 건물과 호실. 열쇠는 동|지번. */
+  function visits() {
+    var v = {};
+    st.marks.concat(st.recs).forEach(function (m) {
+      var k = m.bid && m.bid.indexOf('c:') === 0 ? m.bid : bkey(m.dong, m.jibun);
+      var e = v[k] || (v[k] = { last: 0, hos: {} });
+      if (m.ts > e.last) e.last = m.ts;
+      if (m.ho) e.hos[m.ho] = 1;
+    });
+    return v;
+  }
+  function vOf(b, V) { return V[b.custom ? 'c:' + b.custom : bkey(b.dong, b.jibun)] || null; }
+  function md(ts) { var d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate(); }
+  function inCat(b, V) {
+    if (!cat) return true;
+    if (cat === 'v') return !!vOf(b, V);
+    if (cat === 'n') return !vOf(b, V);
+    return b[cat] > 0;
+  }
+  function renderCats(arr, V) {
+    $('cats').innerHTML = CATS.map(function (c) {
+      if (!hasCat && 'rsy'.indexOf(c[0]) >= 0 && c[0]) return '';
+      var n = c[0] ? arr.filter(function (b) { var k = cat; cat = c[0]; var ok = inCat(b, V); cat = k; return ok; }).length : arr.length;
+      return '<button type="button" data-c="' + c[0] + '" aria-pressed="' + (cat === c[0]) + '">' + c[1] + ' ' + n + '</button>';
+    }).join('');
+  }
   function renderList() {
     var q = $('q').value.trim().replace(/\s+/g, '').toLowerCase();
     var arr = allB();
     if (q) arr = arr.filter(function (b) { return (b.name + b.dong + b.jibun).replace(/\s+/g, '').toLowerCase().indexOf(q) >= 0; });
+    var base = arr;
     if (me) { arr.forEach(function (b) { b.d = (b.la != null) ? dist(me.la, me.lo, b.la, b.lo) : 9e9; }); arr.sort(function (a, b) { return a.d - b.d; }); }
-    else if (!q) arr = [];
-    var top = arr.slice(0, q ? 30 : 12);
+    else if (!q && !cat) arr = [];
+    var V = visits();
+    /* 분류 단추의 숫자는 내 위치에서 1km 안(위치가 없으면 찾은 것 전체)을 센다. */
+    var near = me ? arr.filter(function (b) { return b.d <= 1000; }) : base;
+    renderCats(near, V);
+    arr = arr.filter(function (b) { return inCat(b, V); });
+    var top = arr.slice(0, q || cat ? 40 : 15);
     $('blist').innerHTML = top.map(function (b) {
       return '<li><button type="button" data-i="' + esc(b.custom ? 'c:' + b.custom : 'b:' + b.i) + '"><span><b>' + esc(bname(b)) + '</b><small>' +
-        esc(b.dong + ' ' + b.jibun) + (b.fl ? ' · ' + esc(b.fl) + '층' : '') + (b.use ? ' · ' + esc(b.use) : '') + '</small></span>' +
+        esc(b.dong + ' ' + b.jibun) + (b.fl ? ' · ' + esc(b.fl) + '층' : '') + (b.use ? ' · ' + esc(b.use) : '') + '</small>' + tags(b, V) + '</span>' +
         (me && b.d < 9e8 ? '<i>' + dtxt(b.d) + '</i>' : '') + '</button></li>';
     }).join('') || (q ? '<li><p class="msg">찾는 건물이 없습니다. 아래에서 새로 등록할 수 있습니다.</p></li>' : '');
-    drawPins(top);
+    drawPins(top, V);
   }
-  function drawPins(arr) {
+  function tags(b, V) {
+    var t = [], v = vOf(b, V);
+    if (b.r) t.push('<em class="t r">월세 ' + b.r + '</em>');
+    if (b.s) t.push('<em class="t s">매매 ' + b.s + '</em>');
+    if (b.y) t.push('<em class="t y">예비 ' + b.y + '</em>');
+    if (v) { var n = Object.keys(v.hos).length; t.push('<em class="t v">✓ 임장 ' + md(v.last) + (n ? ' · ' + n + '곳' : '') + '</em>'); }
+    return t.length ? '<span class="tg">' + t.join('') + '</span>' : '';
+  }
+  function drawPins(arr, V) {
     if (!map) return;
     layer.clearLayers();
     arr.forEach(function (b) {
       if (b.la == null) return;
-      L.marker([b.la, b.lo], { title: bname(b), icon: L.divIcon({ className: '', iconSize: [16, 16], html: '<div class="pin"></div>' }) })
+      var v = vOf(b, V), cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
+      var html = '<div class="pin ' + cls + (v ? ' vis' : '') + '">' + (v ? '✓' : (n || '')) + '</div>';
+      L.marker([b.la, b.lo], { title: bname(b) + (v ? ' (임장함)' : ''), zIndexOffset: v ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
         .addTo(layer).on('click', function () { choose(b); });
     });
   }
@@ -81,8 +129,20 @@
   function choose(b) {
     cur = { id: b.custom ? 'c:' + b.custom : 'b:' + b.i, name: bname(b), dong: b.dong, jibun: b.jibun, ho: '', since: Date.now() };
     $('ho').value = '';
-    persist(); renderNow(); show('rec');
-    $('ho').focus();
+    persist(); renderNow(); renderHos(); show('rec');
+  }
+
+  /* 고른 건물의 호실 단추: 매물장에 있는 호실과 이미 임장한 호실 */
+  function renderHos() {
+    var el = $('hos'); if (!cur) { el.innerHTML = ''; return; }
+    var b = findB(cur.id), V = visits(), v = b ? vOf(b, V) : null, seen = v ? v.hos : {}, list = [], had = {};
+    (b && b.hos || []).forEach(function (h) { list.push([h[0], h[1]]); had[h[0]] = 1; });
+    Object.keys(seen).forEach(function (h) { if (!had[h]) list.push([h, '']); });
+    el.innerHTML = list.map(function (h) {
+      var lab = (h[1].indexOf('r') >= 0 ? '월세' : '') + (h[1] === 'rs' ? '·' : '') + (h[1].indexOf('s') >= 0 ? '매매' : '');
+      return '<button type="button" data-h="' + esc(h[0]) + '" class="' + (seen[h[0]] ? 'vis' : '') + '">' + (seen[h[0]] ? '✓ ' : '') + esc(h[0]) + (lab ? '<small>' + lab + '</small>' : '') + '</button>';
+    }).join('');
+    $('hosmsg').textContent = list.length ? '매물장에 있는 호실입니다. ✓는 임장한 곳입니다. 누르면 바로 시작합니다.' : '';
   }
 
   /* ---------- 내 위치 ---------- */
@@ -118,7 +178,7 @@
     if (/^\d+$/.test(ho)) ho += '호';
     cur.ho = ho; cur.since = Date.now();
     st.marks.push({ id: uid(), ts: cur.since, bid: cur.id, name: cur.name, dong: cur.dong, jibun: cur.jibun, ho: ho, la: me ? me.la : null, lo: me ? me.lo : null, acc: me ? me.acc : null });
-    persist(); renderNow();
+    persist(); renderNow(); renderHos();
     toast(cur.name + ' ' + ho + ' 시작');
     return true;
   }
@@ -156,7 +216,7 @@
     r.memo = $('memo').value.trim();
     if (!persist()) return;
     toast('저장했습니다. 다음 호실은 호실만 바꾸면 됩니다.');
-    clearForm(); $('ho').value = ''; cur.ho = ''; persist(); renderNow(); renderRecs(); hdr();
+    clearForm(); $('ho').value = ''; cur.ho = ''; persist(); renderNow(); renderHos(); renderRecs(); renderList(); hdr();
     window.scrollTo(0, 0);
   }
   function won(v) { return v == null ? '' : v.toLocaleString('ko-KR'); }
@@ -264,6 +324,9 @@
     document.querySelector('.tab').onclick = function (e) { var b = e.target.closest('button'); if (b) show(b.dataset.v); };
     $('loc').onclick = locate;
     $('q').oninput = renderList;
+    $('cats').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; cat = cat === b.dataset.c ? '' : b.dataset.c; renderList(); };
+    $('hos').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; $('ho').value = b.dataset.h; startMark(b.dataset.h); };
+    if (cur) renderHos();
     $('blist').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var x = findB(b.dataset.i); if (x) choose(x); };
     $('newb').onclick = newBuilding;
     $('nowclear').onclick = function () { show('pick'); };

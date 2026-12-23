@@ -62,7 +62,17 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 .tab button{border:0;background:none;min-height:64px;font-weight:600;color:var(--sub)}
 .tab button[aria-current=page]{color:var(--g);box-shadow:inset 0 3px 0 var(--g)}
 .hide{display:none!important}
-.pin{background:var(--g);color:#fff;border:2px solid #fff;border-radius:50%;width:16px;height:16px;box-shadow:0 1px 4px #0006}
+.pin{display:grid;place-items:center;font:700 12px/1 sans-serif;color:#fff;border:2px solid #fff;border-radius:50%;width:26px;height:26px;box-shadow:0 1px 4px #0006;font-style:normal}
+.pin.our{background:var(--g)}.pin.yb{background:#6d28d9}.pin.no{background:#8a938e;width:18px;height:18px;margin:4px}
+.pin.vis{border-color:#e0b64a;box-shadow:0 0 0 3px #e0b64a,0 1px 4px #0006}
+.lg{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;font-size:13px;color:var(--sub);margin:10px 0}
+.lg .pin{display:inline-grid;margin:0 4px 0 0;box-shadow:none}.lg .pin.vis{box-shadow:0 0 0 3px #e0b64a}
+.cats{flex-wrap:nowrap;overflow-x:auto;scrollbar-width:none;padding-bottom:2px}.cats button{flex:none;min-height:40px;padding:0 12px;font-size:15px}
+.tg{display:flex;flex-wrap:wrap;gap:4px;margin-top:4px}
+.t{font-style:normal;font-size:12.5px;padding:1px 8px;border-radius:7px;background:var(--gl);color:var(--g);font-weight:600}
+.t.y{background:#efe8fb;color:#5b21b6}.t.s{background:#fdeee6;color:#9a3d12}.t.v{background:#fbf1d3;color:#6b4e00}
+.hos button small{display:block;font-size:11.5px;color:var(--sub);font-weight:400}
+.hos button.vis{border-color:#e0b64a;background:#fffaf0}
 .me{background:#1a73e8;border:3px solid #fff;border-radius:50%;width:18px;height:18px;box-shadow:0 0 0 6px #1a73e833}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#17211d;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;z-index:2000;max-width:90%}
 </style>
@@ -84,6 +94,9 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <div class="row"><button type="button" class="btn" id="loc">내 위치</button><input type="search" id="q" placeholder="건물 이름이나 지번" autocomplete="off"></div>
   <p class="msg" id="locmsg">내 위치를 누르면 가까운 건물부터 보여 드립니다.</p>
   <div id="map"></div>
+  <p class="lg"><i class="pin our">2</i>우리 매물 수 <i class="pin yb"></i>예비만 <i class="pin no"></i>매물 없음 <i class="pin our vis">✓</i>임장함</p>
+  <div class="chips cats" id="cats"></div>
+  <p class="msg warn hide" id="oldfile">분류를 보려면 새 건물 목록 파일을 한 번 더 가져와 주세요 (모아 보기 맨 아래).</p>
   <ul class="list" id="blist"></ul>
   <button type="button" class="btn o w" id="newb" style="margin-top:10px">목록에 없는 건물 등록</button>
 </section>
@@ -94,6 +107,8 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 <section>
   <h2>2. 호실</h2>
   <div class="row"><input type="text" id="ho" inputmode="numeric" placeholder="예: 402" autocomplete="off"><button type="button" class="btn o s" id="common">건물 공용</button></div>
+  <div class="chips hos" id="hos" style="margin-top:10px"></div>
+  <p class="msg" id="hosmsg"></p>
   <p class="msg">호실을 정하면 그 시각부터 찍은 사진이 이 호실 것으로 정리됩니다.</p>
   <button type="button" class="btn w" id="mark" style="margin-top:10px">이 호실로 시작</button>
 </section>
