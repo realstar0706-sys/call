@@ -15,9 +15,17 @@
   var pick = { status: '', tags: {}, src: '' };
   var editId = null;
   var map, layer, meMarker;
+  /* 현장에서 모을 필요정보. 전화번호는 앱에 적지 않고 매물장에 적으며, 적히면 임장완료가 된다. */
+  var NEED = [
+    ['상태', function (m) { return !!m.status && m.status !== '모름'; }],
+    ['시설', function (m) { return !!(m.tags && m.tags.length); }],
+    ['조건', function (m) { return m.dep != null && m.rent != null; }],
+    ['들은 곳', function (m) { return !!m.src; }],
+    ['메모', function (m) { return !!m.memo; }]
+  ];
   var cat = '';         // 분류 단추: '' 전체, r 월세, s 매매, y 예비, v 임장함, n 임장 전
   var hasCat = false;
-  var CATS = [['', '전체'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['d', '임장완료'], ['p', '임장진행'], ['n', '임장필요']];
+  var CATS = [['', '전체'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['d', '임장완료'], ['p', '임장진행'], ['n', '임장필요'], ['x', '무임장']];
 
   function load() {
     try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.recs) return s; } catch (e) {}
@@ -63,24 +71,34 @@
       var k = m.bid && m.bid.indexOf('c:') === 0 ? m.bid : bkey(m.dong, m.jibun);
       var e = v[k] || (v[k] = { last: 0, hos: {} });
       if (m.ts > e.last) e.last = m.ts;
-      if (m.ho) e.hos[m.ho] = 1;
+      if (m.ho) {
+        var g = e.hos[m.ho] || (e.hos[m.ho] = {});
+        NEED.forEach(function (n) { if (n[1](m)) g[n[0]] = 1; });
+      }
     });
     return v;
   }
+  /* 필요정보 수집현황: 한 호실에 남긴 앱 기록을 모두 합쳐 본다. */
+  function got(g) { return NEED.filter(function (n) { return g && g[n[0]]; }).length; }
+  function miss(g) { return NEED.filter(function (n) { return !(g && g[n[0]]); }).map(function (n) { return n[0]; }); }
+  function hoG(r, V) { var e = V[r.bid && r.bid.indexOf('c:') === 0 ? r.bid : bkey(r.dong, r.jibun)]; return e ? e.hos[r.ho] : null; }
   function vOf(b, V) { return V[b.custom ? 'c:' + b.custom : bkey(b.dong, b.jibun)] || null; }
   function md(ts) { var d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate(); }
-  /* 임장 단계(12-23 사장님). 기준은 매물장에 주인이나 임차인 전화번호가 적혀 있는지다.
-     d 임장완료: 매물장에 있는 그 건물 줄 모두에 전화번호가 있다.
-     p 임장진행: 일부 줄에만 전화번호가 있거나, 앱에 기록만 남겼다.
-     n 임장필요: 전화번호도 앱 기록도 없다. */
+  /* 임장 단계(12-23 사장님 정의).
+     d 임장완료: 전화번호를 확보했다(매물장에 주인이나 임차인 전화번호가 있다).
+     p 임장진행: 실제 임장을 가서 진행이 시작됐다(앱에 기록이 있다). 필요정보 수집현황을 함께 보여 준다.
+     n 임장필요: 아무것도 하지 않았고 온라인 임장만 된 상태(매물장 줄이나 예비매물 자료는 있다).
+     x 무임장: 온라인 임장도 하지 않았고 건물 기초정보만 있다.
+     건물은 매물장 줄이 모두 완료면 완료, 일부만 완료이거나 앱 기록이 있으면 진행, 아니면 필요. */
   function stage(b, V) {
     if (b.vt > 0 && b.vn >= b.vt) return 'd';
     if (b.vn > 0 || vOf(b, V)) return 'p';
-    return 'n';
+    if (b.vt > 0 || b.r || b.s || b.y) return 'n';
+    return 'x';
   }
   function inCat(b, V) {
     if (!cat) return true;
-    if (cat === 'd' || cat === 'p' || cat === 'n') return stage(b, V) === cat;
+    if ('dpnx'.indexOf(cat) >= 0) return stage(b, V) === cat;
     return b[cat] > 0;
   }
   function renderCats(arr, V) {
@@ -117,8 +135,12 @@
     if (b.y) t.push('<em class="t y">예비 ' + b.y + '</em>');
     var sg = stage(b, V);
     if (sg === 'd') t.push('<em class="t v">✓ 임장완료 ' + b.vn + '</em>');
-    else if (sg === 'p') t.push('<em class="t a">임장진행' + (b.vt ? ' ' + b.vn + '/' + b.vt : '') + (v ? ' · 앱 기록 ' + md(v.last) : '') + '</em>');
-    else if (b.r || b.s || b.y) t.push('<em class="t n">임장필요</em>');
+    else if (sg === 'p') {
+      var hs = v ? Object.keys(v.hos) : [], sum = hs.reduce(function (a, h) { return a + got(v.hos[h]); }, 0);
+      t.push('<em class="t a">임장진행' + (b.vn ? ' · 완료 ' + b.vn + '/' + b.vt : '') + (hs.length ? ' · 수집 ' + sum + '/' + hs.length * NEED.length : '') + '</em>');
+    }
+    else if (sg === 'n') t.push('<em class="t n">임장필요</em>');
+    else t.push('<em class="t x">무임장</em>');
     return t.length ? '<span class="tg">' + t.join('') + '</span>' : '';
   }
   function drawPins(arr, V) {
@@ -128,7 +150,7 @@
       if (b.la == null) return;
       var sg = stage(b, V), cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
       var html = '<div class="pin ' + cls + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + (sg === 'd' ? '✓' : (n || '')) + '</div>';
-      L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : ' (임장필요)'), zIndexOffset: sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
+      L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : sg === 'n' ? ' (임장필요)' : ' (무임장)'), zIndexOffset: sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
         .addTo(layer).on('click', function () { choose(b); });
     });
   }
@@ -151,11 +173,11 @@
     Object.keys(seen).forEach(function (h) { if (!had[h]) list.push([h, '', 0]); });
     el.innerHTML = list.map(function (h) {
       var lab = (h[1].indexOf('r') >= 0 ? '월세' : '') + (h[1] === 'rs' ? '·' : '') + (h[1].indexOf('s') >= 0 ? '매매' : '');
-      var sg = h[2] ? '임장완료' : (seen[h[0]] ? '임장진행' : '임장필요');
+      var sg = h[2] ? '임장완료' : (seen[h[0]] ? '임장진행 ' + got(seen[h[0]]) + '/' + NEED.length : '임장필요');
       lab += (lab ? ' · ' : '') + sg;
       return '<button type="button" data-h="' + esc(h[0]) + '" class="' + (h[2] ? 'vis' : (seen[h[0]] ? 'prog' : '')) + '">' + (h[2] ? '✓ ' : '') + esc(h[0]) + '<small>' + lab + '</small></button>';
     }).join('');
-    $('hosmsg').textContent = list.length ? '임장완료는 매물장에 주인이나 임차인 전화번호가 있는 호실, 임장진행은 앱에 기록만 남긴 호실입니다. 누르면 바로 시작합니다.' : '';
+    $('hosmsg').textContent = list.length ? '임장완료는 전화번호를 확보한 호실, 임장진행은 현장 기록을 시작한 호실입니다. 숫자는 필요정보 ' + NEED.length + '가지 가운데 모은 수입니다.' : '';
   }
 
   /* ---------- 내 위치 ---------- */
@@ -228,7 +250,8 @@
     r.dep = num('f-dep'); r.rent = num('f-rent'); r.prem = num('f-prem'); r.mng = num('f-mng');
     r.memo = $('memo').value.trim();
     if (!persist()) return;
-    toast('저장했습니다. 다음 호실은 호실만 바꾸면 됩니다.');
+    var left = miss(hoG(r, visits()));
+    toast(left.length ? '저장했습니다. 남은 필요정보: ' + left.join(', ') : '저장했습니다. 필요정보를 다 모았습니다.');
     clearForm(); $('ho').value = ''; cur.ho = ''; persist(); renderNow(); renderHos(); renderRecs(); renderList(); hdr();
     window.scrollTo(0, 0);
   }
@@ -244,15 +267,19 @@
     return p.join(' · ');
   }
   function renderRecs() {
-    var recs = st.recs.slice().sort(function (a, b) { return b.ts - a.ts; });
+    var recs = st.recs.slice().sort(function (a, b) { return b.ts - a.ts; }), V = visits();
     $('lh').textContent = '기록 ' + recs.length + '건';
     $('recs').innerHTML = recs.map(function (r) {
       return '<div class="rec"><b>' + esc(r.name + ' ' + r.ho) + '</b><p>' + esc(ymd(r.ts) + ' ' + hm(r.ts) + ' · ' + r.dong + ' ' + r.jibun) + '</p><p>' + esc(line(r)) + '</p>' +
-        (r.memo ? '<p>' + esc(r.memo) + '</p>' : '') +
+        (r.memo ? '<p>' + esc(r.memo) + '</p>' : '') + needLine(hoG(r, V)) +
         '<div class="row"><button type="button" data-e="' + esc(r.id) + '">고치기</button><button type="button" data-d="' + esc(r.id) + '">지우기</button></div></div>';
     }).join('') || '<p class="msg" style="margin:0">아직 기록이 없습니다.</p>';
     var n = st.recs.filter(function (r) { return r.ts > (st.sentAt || 0) || (r.edited || 0) > (st.sentAt || 0); }).length;
     $('sent').textContent = st.sentAt ? '마지막으로 보낸 때: ' + ymd(st.sentAt) + ' ' + hm(st.sentAt) + ' · 그 뒤 새 기록 ' + n + '건' : '';
+  }
+  function needLine(g) {
+    var m = miss(g);
+    return '<p class="need">필요정보 ' + got(g) + '/' + NEED.length + (m.length ? ' · 남은 것: ' + esc(m.join(', ')) : ' · 다 모았습니다. 전화번호를 매물장에 적으면 임장완료가 됩니다.') + '</p>';
   }
   function edit(id) {
     var r = st.recs.filter(function (x) { return x.id === id; })[0]; if (!r) return;
