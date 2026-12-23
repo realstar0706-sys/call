@@ -217,6 +217,10 @@
     if (!cur) { $('now').classList.add('hide'); renderPh(); return; }
     $('now').classList.remove('hide');
     $('nowname').textContent = cur.name + (cur.ho ? ' ' + cur.ho : '');
+    /* 카카오맵 도보 길찾기(출발은 카카오맵이 현재 위치로 잡는다): 좌표가 있으면 그 자리로, 없으면 주소 검색으로 연다. */
+    var kb = findB(cur.id), kn = (cur.name || '').replace(/[,\/]/g, ' ').trim() || '목적지';
+    $('kmap').href = kb && kb.la != null ? 'https://map.kakao.com/link/by/walk/' + encodeURIComponent(kn) + ',' + kb.la + ',' + kb.lo
+      : 'https://map.kakao.com/link/search/' + encodeURIComponent(((cur.dong === '새 건물' ? '' : cur.dong + ' ') + (cur.jibun || cur.name)).trim());
     renderPh();
     $('nowsince').textContent = cur.ho ? hm(cur.since) + '부터 찍은 사진이 여기로 정리됩니다' : '호실을 정해 주세요';
   }
