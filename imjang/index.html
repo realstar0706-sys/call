@@ -107,10 +107,6 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 
 <!-- 2. 호실과 기록 -->
 <div id="v-rec" class="hide">
-<section style="padding-bottom:10px">
-  <div class="row"><label class="btn" style="text-align:center;flex:1">사진 찍기<input type="file" id="cam" accept="image/*" capture="environment" hidden></label><label class="btn o" style="text-align:center;flex:1">앨범<input type="file" id="alb" accept="image/*" multiple hidden></label><button type="button" class="btn" id="save" style="flex:1">저장</button></div>
-  <p class="msg" id="phmsg" style="margin:6px 0 0"></p>
-</section>
 <section>
   <h2>2. 호실</h2>
   <div class="row"><input type="text" id="ho" inputmode="numeric" placeholder="예: 402" autocomplete="off"><button type="button" class="btn o s" id="common">건물 공용</button></div>
@@ -118,6 +114,8 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <p class="msg" id="hosmsg"></p>
   <p class="msg">호실을 정하면 그 시각부터 찍은 사진이 이 호실 것으로 정리됩니다.</p>
   <button type="button" class="btn w" id="mark" style="margin-top:10px">이 호실로 시작</button>
+  <div class="row" style="margin-top:10px"><label class="btn" style="text-align:center;flex:1">사진 찍기<input type="file" id="cam" accept="image/*" capture="environment" hidden></label><label class="btn o" style="text-align:center;flex:1">앨범<input type="file" id="alb" accept="image/*" multiple hidden></label><button type="button" class="btn" id="save" style="flex:1">저장</button></div>
+  <p class="msg" id="phmsg" style="margin:6px 0 0"></p>
 </section>
 <section>
   <h2>3. 기록</h2>
@@ -168,6 +166,6 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 </nav>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="app.js?v=9"></script>
+<script src="app.js?v=10"></script>
 </body>
 </html>
