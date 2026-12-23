@@ -130,6 +130,9 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <label for="memo">메모 (자판의 마이크로 말해도 됩니다)</label>
   <textarea id="memo" placeholder="장점, 단점, 추천 업종, 들은 이야기"></textarea>
   <p class="msg warn">출입 비밀번호와 연락처는 여기에 적지 마세요.</p>
+  <h3 style="font-size:15px;margin:14px 0 6px">사진</h3>
+  <div class="row"><label class="btn" style="text-align:center">사진 찍기<input type="file" id="cam" accept="image/*" capture="environment" hidden></label><label class="btn o" style="text-align:center">앨범에서 고르기<input type="file" id="alb" accept="image/*" multiple hidden></label></div>
+  <p class="msg" id="phmsg" style="margin:6px 0 0"></p>
   <button type="button" class="btn w" id="save" style="margin-top:12px">저장</button>
 </section>
 </div>
@@ -144,6 +147,8 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <h2>PC로 보내기</h2>
   <p class="msg" style="margin-top:0">아직 자동 전송 전 단계입니다. 아래 단추로 기록 파일을 보내 주세요.</p>
   <div class="row" style="margin-top:10px"><button type="button" class="btn" id="share">기록 보내기</button><button type="button" class="btn o" id="copy">글로 복사</button></div>
+  <p class="msg" id="phsent" style="margin:14px 0 6px"></p>
+  <button type="button" class="btn w" id="phshare">사진 보내기 (한 번에 10장)</button>
   <p class="msg" id="sent"></p>
 </section>
 <section>

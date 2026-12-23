@@ -15,13 +15,15 @@
   var pick = { status: '', tags: {}, src: '' };
   var editId = null;
   var map, layer, meMarker;
+  var PH = [], idb = null;   /* PH: 사진 목록(사진 자체는 빼고 정보만). 사진은 휴대폰 안 저장소(IndexedDB)에 둔다. */
   /* 현장에서 모을 필요정보. 전화번호는 앱에 적지 않고 매물장에 적으며, 적히면 임장완료가 된다. */
   var NEED = [
     ['상태', function (m) { return !!m.status && m.status !== '모름'; }],
     ['시설', function (m) { return !!(m.tags && m.tags.length); }],
     ['조건', function (m) { return m.dep != null && m.rent != null; }],
     ['들은 곳', function (m) { return !!m.src; }],
-    ['메모', function (m) { return !!m.memo; }]
+    ['메모', function (m) { return !!m.memo; }],
+    ['사진', function (m) { return !!m.photo; }]
   ];
   var cat = '';         // 분류 단추: '' 전체, r 월세, s 매매, y 예비, v 임장함, n 임장 전
   var hasCat = false;
@@ -67,7 +69,7 @@
   /* 임장 기록이 있는 건물과 호실. 열쇠는 동|지번. */
   function visits() {
     var v = {};
-    st.marks.concat(st.recs).forEach(function (m) {
+    st.marks.concat(st.recs, phMarks()).forEach(function (m) {
       var k = m.bid && m.bid.indexOf('c:') === 0 ? m.bid : bkey(m.dong, m.jibun);
       var e = v[k] || (v[k] = { last: 0, hos: {} });
       if (m.ts > e.last) e.last = m.ts;
@@ -78,6 +80,7 @@
     });
     return v;
   }
+  function phMarks() { return PH.map(function (p) { return { ts: p.ts, bid: p.bid, dong: p.dong, jibun: p.jibun, ho: p.ho, photo: 1 }; }); }
   /* 필요정보 수집현황: 한 호실에 남긴 앱 기록을 모두 합쳐 본다. */
   function got(g) { return NEED.filter(function (n) { return g && g[n[0]]; }).length; }
   function miss(g) { return NEED.filter(function (n) { return !(g && g[n[0]]); }).map(function (n) { return n[0]; }); }
@@ -201,9 +204,10 @@
 
   /* ---------- 지금 고른 곳 ---------- */
   function renderNow() {
-    if (!cur) { $('now').classList.add('hide'); return; }
+    if (!cur) { $('now').classList.add('hide'); renderPh(); return; }
     $('now').classList.remove('hide');
     $('nowname').textContent = cur.name + (cur.ho ? ' ' + cur.ho : '');
+    renderPh();
     $('nowsince').textContent = cur.ho ? hm(cur.since) + '부터 찍은 사진이 여기로 정리됩니다' : '호실을 정해 주세요';
   }
   function startMark(ho) {
@@ -213,7 +217,7 @@
     if (/^\d+$/.test(ho)) ho += '호';
     cur.ho = ho; cur.since = Date.now();
     st.marks.push({ id: uid(), ts: cur.since, bid: cur.id, name: cur.name, dong: cur.dong, jibun: cur.jibun, ho: ho, la: me ? me.la : null, lo: me ? me.lo : null, acc: me ? me.acc : null });
-    persist(); renderNow(); renderHos();
+    persist(); renderNow(); renderHos(); renderPh();
     toast(cur.name + ' ' + ho + ' 시작');
     return true;
   }
@@ -299,7 +303,8 @@
 
   /* ---------- 보내기 ---------- */
   function payload() {
-    return { app: 'imjang', v: 1, exportedAt: new Date().toISOString(), marks: st.marks, records: st.recs, newBuildings: st.custom };
+    return { app: 'imjang', v: 2, exportedAt: new Date().toISOString(), marks: st.marks, records: st.recs, newBuildings: st.custom,
+      photos: PH.map(function (p) { return { file: p.fn, ts: p.ts, bid: p.bid, name: p.name, dong: p.dong, jibun: p.jibun, ho: p.ho, sent: p.sent || 0 }; }) };
   }
   function asText() {
     return st.recs.slice().sort(function (a, b) { return a.ts - b.ts; }).map(function (r) {
@@ -324,6 +329,101 @@
       if (e && e.name === 'AbortError') { toast('보내기를 취소했습니다.'); return; }
       down();
     });
+  }
+  /* ---------- 사진 ---------- */
+  function dbOpen(cb) {
+    if (idb) return cb(idb);
+    var q; try { q = indexedDB.open('imjang', 1); } catch (e) { toast('이 브라우저에서는 사진을 저장할 수 없습니다.'); return; }
+    q.onupgradeneeded = function () { q.result.createObjectStore('ph', { keyPath: 'id' }); };
+    q.onsuccess = function () { idb = q.result; cb(idb); };
+    q.onerror = function () { toast('사진 저장소를 열지 못했습니다.'); };
+  }
+  function phLoad() {
+    dbOpen(function (d) {
+      var out = [], c = d.transaction('ph').objectStore('ph').openCursor();
+      c.onsuccess = function () {
+        var k = c.result;
+        if (k) { var p = k.value; out.push({ id: p.id, ts: p.ts, bid: p.bid, name: p.name, dong: p.dong, jibun: p.jibun, ho: p.ho, fn: p.fn, sent: p.sent || 0 }); k.continue(); }
+        else { PH = out.sort(function (a, b) { return a.ts - b.ts; }); renderPh(); renderHos(); renderList(); renderRecs(); }
+      };
+    });
+  }
+  function shrink(f, cb) {
+    var img = new Image(), u = URL.createObjectURL(f);
+    img.onload = function () {
+      var k = Math.min(1, 1600 / Math.max(img.width, img.height)), cv = document.createElement('canvas');
+      cv.width = Math.round(img.width * k); cv.height = Math.round(img.height * k);
+      cv.getContext('2d').drawImage(img, 0, 0, cv.width, cv.height); URL.revokeObjectURL(u);
+      cv.toBlob(function (b) { cb(b || f); }, 'image/jpeg', 0.82);
+    };
+    img.onerror = function () { URL.revokeObjectURL(u); cb(f); };
+    img.src = u;
+  }
+  function safe(t) { return String(t || '').replace(/[\\/:*?"<>|\s]+/g, ' ').trim(); }
+  /* 파일 이름은 PC 임장자료 폴더 이름과 같은 꼴: 청당동485_센타타워_402호_1223_1502_1.jpg */
+  function phName(c, ts, n) {
+    var ho = c.ho === '건물 공용' ? '공용' : c.ho;
+    return [safe(c.dong).split(' ').pop() + safe(c.jibun), safe(c.name), safe(ho), ymd(ts).slice(5).replace('-', '') + '_' + hm(ts).replace(':', ''), n].filter(function (x) { return x !== ''; }).join('_') + '.jpg';
+  }
+  function addPhotos(files) {
+    files = Array.prototype.slice.call(files || []); if (!files.length) return;
+    if (!cur) { toast('먼저 건물을 골라 주세요.'); show('pick'); return; }
+    if (!cur.ho) { if (!startMark($('ho').value)) return; }
+    var base = PH.filter(function (p) { return p.bid === cur.id && p.ho === cur.ho; }).length, done = 0, c = { id: cur.id, name: cur.name, dong: cur.dong, jibun: cur.jibun, ho: cur.ho };
+    dbOpen(function (d) {
+      files.forEach(function (f, i) {
+        shrink(f, function (b) {
+          var ts = Date.now(), p = { id: uid(), ts: ts, bid: c.id, name: c.name, dong: c.dong, jibun: c.jibun, ho: c.ho, fn: phName(c, ts, base + i + 1), sent: 0, blob: b };
+          var t = d.transaction('ph', 'readwrite'); t.objectStore('ph').put(p);
+          t.oncomplete = function () { if (++done === files.length) { toast('사진 ' + done + '장을 담았습니다.'); phLoad(); } };
+          t.onerror = function () { toast('사진을 저장하지 못했습니다. 휴대폰 저장 공간을 확인해 주세요.'); };
+        });
+      });
+    });
+  }
+  function renderPh() {
+    var el = $('phmsg'); if (!el) return;
+    var n = cur && cur.ho ? PH.filter(function (p) { return p.bid === cur.id && p.ho === cur.ho; }).length : 0;
+    el.textContent = cur && cur.ho ? (n ? '이 호실 사진 ' + n + '장을 담았습니다.' : '아직 담은 사진이 없습니다.') : '호실을 시작하면 사진이 그 호실에 묶입니다.';
+    var left = PH.filter(function (p) { return !p.sent; }).length;
+    $('phsent').textContent = '사진 ' + PH.length + '장 · 아직 안 보낸 사진 ' + left + '장';
+    $('phshare').disabled = !left;
+  }
+  function sharePhotos() {
+    var todo = PH.filter(function (p) { return !p.sent; }).slice(0, 10);
+    if (!todo.length) { toast('보낼 사진이 없습니다.'); return; }
+    dbOpen(function (d) {
+      var files = [], st_ = d.transaction('ph').objectStore('ph'), n = 0;
+      todo.forEach(function (p) {
+        var q = st_.get(p.id);
+        q.onsuccess = function () {
+          if (q.result) files.push(new File([q.result.blob], p.fn, { type: 'image/jpeg' }));
+          if (++n === todo.length) go(files);
+        };
+      });
+    });
+    function mark() {
+      dbOpen(function (d) {
+        var t = d.transaction('ph', 'readwrite'), s2 = t.objectStore('ph');
+        todo.forEach(function (p) { var q = s2.get(p.id); q.onsuccess = function () { if (q.result) { q.result.sent = Date.now(); s2.put(q.result); } }; });
+        t.oncomplete = function () {
+          phLoad(); var left = PH.filter(function (p) { return !p.sent; }).length - todo.length;
+          toast(left > 0 ? todo.length + '장을 보냈습니다. 남은 ' + left + '장은 한 번 더 눌러 주세요.' : '사진을 모두 보냈습니다.');
+        };
+      });
+    }
+    function down(files) {
+      files.forEach(function (f, i) { setTimeout(function () { var a = document.createElement('a'); a.href = URL.createObjectURL(f); a.download = f.name; document.body.appendChild(a); a.click(); setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000); }, i * 300); });
+      mark();
+    }
+    function go(files) {
+      var ok = false; try { ok = !!(navigator.canShare && navigator.canShare({ files: files })); } catch (e) {}
+      if (!ok) { down(files); return; }
+      navigator.share({ files: files, title: '임장 사진 ' + files.length + '장' }).then(mark, function (e) {
+        if (e && e.name === 'AbortError') { toast('보내기를 취소했습니다.'); return; }
+        down(files);
+      });
+    }
   }
   function copy() {
     var t = asText(); if (!t) { toast('복사할 기록이 없습니다.'); return; }
@@ -380,6 +480,9 @@
     $('save').onclick = save;
     $('recs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.e) edit(b.dataset.e); else if (b.dataset.d) del(b.dataset.d); };
     $('share').onclick = share; $('copy').onclick = copy;
+    $('cam').onchange = $('alb').onchange = function (e) { addPhotos(e.target.files); e.target.value = ''; };
+    $('phshare').onclick = sharePhotos;
+    phLoad();
     window.addEventListener('online', hdr); window.addEventListener('offline', hdr);
 
     if (window.L) {
