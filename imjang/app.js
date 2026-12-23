@@ -28,7 +28,7 @@
   ];
   var cat = '';         // 분류 단추: '' 전체, r 월세, s 매매, y 예비, v 임장함, n 임장 전
   var hasCat = false;
-  var CATS = [['', '전체'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['d', '임장완료'], ['p', '임장진행'], ['n', '임장필요'], ['x', '무임장']];
+  var CATS = [['', '전체'], ['t', '확보 대상'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['d', '임장완료'], ['p', '임장진행'], ['n', '임장필요'], ['x', '무임장']];
 
   function load() {
     try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.recs) return s; } catch (e) {}
@@ -58,7 +58,7 @@
   /* ---------- 건물 목록 ---------- */
   /* 건물 목록은 인터넷에 올려 두지 않는다. 받은 파일을 한 번 가져오면 이 휴대폰에 보관된다. */
   function setB(d) {
-    B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [], vn: x[11] || 0, vt: x[12] || 0, on: x[13] || 0, onh: x[14] || [] }; });
+    B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [], vn: x[11] || 0, vt: x[12] || 0, on: x[13] || 0, onh: x[14] || [], tg: x[15] || [], t: (x[15] || []).length }; });
     hasCat = d.b.some(function (x) { return x.length > 13; });
     $('oldfile').classList.toggle('hide', hasCat);
     $('imp').classList.add('hide');
@@ -135,6 +135,7 @@
   }
   function tags(b, V) {
     var t = [], v = vOf(b, V);
+    if (b.t) t.push('<em class="t g">주인 연락처 확보 대상 ' + b.t + '</em>');
     if (b.r) t.push('<em class="t r">월세 ' + b.r + '</em>');
     if (b.s) t.push('<em class="t s">매매 ' + b.s + '</em>');
     if (b.y) t.push('<em class="t y">예비 ' + b.y + '</em>');
@@ -162,8 +163,8 @@
     arr.forEach(function (b) {
       if (b.la == null) return;
       var sg = stage(b, V), cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
-      var html = '<div class="pin ' + cls + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + (sg === 'd' ? '✓' : (n || '')) + '</div>';
-      L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : sg === 'n' ? ' (임장필요)' : ' (무임장)'), zIndexOffset: sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
+      var html = '<div class="pin ' + cls + (b.t ? ' tg' : '') + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + (sg === 'd' ? '✓' : (n || '')) + '</div>';
+      L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : sg === 'n' ? ' (임장필요)' : ' (무임장)'), zIndexOffset: b.t ? 500 : sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
         .addTo(layer).on('click', function () { choose(b); });
     });
   }
@@ -190,6 +191,8 @@
       lab += (lab ? ' · ' : '') + sg;
       return '<button type="button" data-h="' + esc(h[0]) + '" class="' + (h[2] ? 'vis' : (seen[h[0]] ? 'prog' : '')) + '">' + (h[2] ? '✓ ' : '') + esc(h[0]) + '<small>' + lab + '</small></button>';
     }).join('');
+    $('tgbox').innerHTML = b && b.t ? '<b>주인 연락처 확보 대상</b> · 다른 부동산은 광고하는데 우리는 주인 연락처가 없는 자리입니다. 호실은 추정이고 값은 광고 기준입니다.<ul>' + b.tg.map(function (x) { return '<li>' + esc(x[0] + ' · ' + x[1] + ' · ' + x[2] + '평 · ' + won(x[3]) + '/' + won(x[4])) + '</li>'; }).join('') + '</ul>' : '';
+    $('tgbox').classList.toggle('hide', !(b && b.t));
     $('hosmsg').textContent = list.length ? '임장완료는 전화번호를 확보한 호실, 임장진행은 현장 기록을 시작한 호실입니다. 숫자는 필요정보 ' + NEED.length + '가지 가운데 모은 수입니다.' : '';
   }
 
