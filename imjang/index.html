@@ -1,0 +1,149 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="robots" content="noindex,nofollow">
+<meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#0f2b23">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon-192.png">
+<title>임장 기록</title>
+<link rel="stylesheet" href="leaflet/leaflet.css">
+<style>
+:root{color-scheme:light;--g:#0f2b23;--g2:#2b5a4b;--gl:#eef3f0;--au:#9c7f46;--aul:#faf6ec;--ln:#dfe5e1;--ink:#17211d;--sub:#5a6660;--red:#a33a2a}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:#f6f7f6;color:var(--ink);font:16px/1.5 -apple-system,BlinkMacSystemFont,"Pretendard","Malgun Gothic","Apple SD Gothic Neo",sans-serif;word-break:keep-all;padding-bottom:calc(84px + env(safe-area-inset-bottom))}
+button,input,textarea,select{font:inherit;color:inherit}
+button{cursor:pointer;-webkit-tap-highlight-color:transparent}
+:focus-visible{outline:3px solid var(--au);outline-offset:2px}
+header{background:var(--g);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:1000}
+header b{font-size:18px}
+header span{margin-left:auto;font-size:13px;opacity:.85;text-align:right}
+.now{background:var(--aul);border-bottom:1px solid #e6dcc3;padding:10px 16px;font-size:15px;display:flex;gap:10px;align-items:center}
+.now b{font-size:16px}
+.now button{margin-left:auto;flex:none;border:1px solid #cdbb91;background:#fff;border-radius:10px;padding:6px 12px;min-height:40px}
+main{max-width:720px;margin:auto}
+section{background:#fff;margin:12px;border:1px solid var(--ln);border-radius:16px;padding:14px}
+h2{font-size:17px;margin:0 0 10px}
+.row{display:flex;gap:8px;align-items:center}
+.btn{flex:none;white-space:nowrap;display:inline-flex;align-items:center;justify-content:center;min-height:48px;padding:0 16px;border-radius:12px;background:var(--g);color:#fff;font-weight:700;border:1.5px solid var(--g)}
+.btn.o{background:#fff;color:var(--g)}
+.btn.s{min-height:42px;padding:0 12px;font-weight:600}
+.btn.w{width:100%}
+.btn:disabled{opacity:.45}
+input[type=text],input[type=search],input[type=number],textarea{width:100%;border:1.5px solid var(--ln);border-radius:12px;padding:11px 12px;background:#fff;min-height:48px}
+textarea{min-height:92px;resize:vertical}
+#map{height:230px;border-radius:12px;background:#e9ece9;z-index:0;margin-top:10px}
+.msg{font-size:14px;color:var(--sub);margin:8px 0 0}
+.msg.warn{color:var(--red)}
+ul.list{list-style:none;margin:10px 0 0;padding:0}
+ul.list li{border-top:1px solid var(--ln)}
+ul.list li:first-child{border-top:0}
+ul.list button{display:flex;width:100%;text-align:left;background:none;border:0;padding:11px 2px;gap:10px;align-items:center;min-height:56px}
+ul.list b{display:block;font-size:16px}
+ul.list small{display:block;color:var(--sub);font-size:13px}
+ul.list i{margin-left:auto;font-style:normal;font-size:14px;color:var(--g2);font-weight:700;flex:none}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips button{min-height:44px;padding:0 14px;border-radius:22px;border:1.5px solid var(--ln);background:#fff}
+.chips button[aria-pressed=true]{background:var(--g);border-color:var(--g);color:#fff;font-weight:700}
+label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.grid label{margin-top:4px}
+.rec{border-top:1px solid var(--ln);padding:10px 0}
+.rec:first-child{border-top:0}
+.rec b{font-size:16px}
+.rec p{margin:3px 0 0;font-size:14px;color:var(--sub);white-space:pre-wrap}
+.rec .row{margin-top:6px}
+.rec button{border:0;background:none;color:var(--g2);text-decoration:underline;min-height:40px;padding:0 6px}
+.tab{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid var(--ln);display:grid;grid-template-columns:repeat(3,1fr);padding-bottom:env(safe-area-inset-bottom);z-index:1000}
+.tab button{border:0;background:none;min-height:64px;font-weight:600;color:var(--sub)}
+.tab button[aria-current=page]{color:var(--g);box-shadow:inset 0 3px 0 var(--g)}
+.hide{display:none!important}
+.pin{background:var(--g);color:#fff;border:2px solid #fff;border-radius:50%;width:16px;height:16px;box-shadow:0 1px 4px #0006}
+.me{background:#1a73e8;border:3px solid #fff;border-radius:50%;width:18px;height:18px;box-shadow:0 0 0 6px #1a73e833}
+.toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#17211d;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;z-index:2000;max-width:90%}
+</style>
+</head>
+<body>
+<header><b>임장 기록</b><span id="hdr"></span></header>
+<div class="now hide" id="now"><div>지금 <b id="nowname"></b><br><small id="nowsince"></small></div><button type="button" id="nowclear">바꾸기</button></div>
+
+<main>
+<!-- 1. 건물 고르기 -->
+<div id="v-pick">
+<section id="imp" class="hide">
+  <h2>처음 한 번: 건물 목록 가져오기</h2>
+  <p class="msg" style="margin-top:0">받으신 건물 목록 파일(buildings.json)을 골라 주세요. 이 휴대폰에만 보관됩니다.</p>
+  <label class="btn w" for="bfile" style="margin-top:10px;color:#fff">건물 목록 파일 고르기</label>
+</section>
+<section>
+  <h2>1. 건물 고르기</h2>
+  <div class="row"><button type="button" class="btn" id="loc">내 위치</button><input type="search" id="q" placeholder="건물 이름이나 지번" autocomplete="off"></div>
+  <p class="msg" id="locmsg">내 위치를 누르면 가까운 건물부터 보여 드립니다.</p>
+  <div id="map"></div>
+  <ul class="list" id="blist"></ul>
+  <button type="button" class="btn o w" id="newb" style="margin-top:10px">목록에 없는 건물 등록</button>
+</section>
+</div>
+
+<!-- 2. 호실과 기록 -->
+<div id="v-rec" class="hide">
+<section>
+  <h2>2. 호실</h2>
+  <div class="row"><input type="text" id="ho" inputmode="numeric" placeholder="예: 402" autocomplete="off"><button type="button" class="btn o s" id="common">건물 공용</button></div>
+  <p class="msg">호실을 정하면 그 시각부터 찍은 사진이 이 호실 것으로 정리됩니다.</p>
+  <button type="button" class="btn w" id="mark" style="margin-top:10px">이 호실로 시작</button>
+</section>
+<section>
+  <h2>3. 기록</h2>
+  <label>상태</label><div class="chips" id="c-status"></div>
+  <label>눈으로 본 것 (여러 개 가능)</label><div class="chips" id="c-tags"></div>
+  <label>조건 (아는 것만, 단위 만 원)</label>
+  <div class="grid">
+    <div><label for="f-dep">보증금</label><input type="number" id="f-dep" inputmode="numeric"></div>
+    <div><label for="f-rent">월세</label><input type="number" id="f-rent" inputmode="numeric"></div>
+    <div><label for="f-prem">권리금</label><input type="number" id="f-prem" inputmode="numeric"></div>
+    <div><label for="f-mng">관리비</label><input type="number" id="f-mng" inputmode="numeric"></div>
+  </div>
+  <label>들은 곳</label><div class="chips" id="c-src"></div>
+  <label for="memo">메모 (자판의 마이크로 말해도 됩니다)</label>
+  <textarea id="memo" placeholder="장점, 단점, 추천 업종, 들은 이야기"></textarea>
+  <p class="msg warn">출입 비밀번호와 연락처는 여기에 적지 마세요.</p>
+  <button type="button" class="btn w" id="save" style="margin-top:12px">저장</button>
+</section>
+</div>
+
+<!-- 오늘 기록 -->
+<div id="v-list" class="hide">
+<section>
+  <h2 id="lh">기록</h2>
+  <div id="recs"></div>
+</section>
+<section>
+  <h2>PC로 보내기</h2>
+  <p class="msg" style="margin-top:0">아직 자동 전송 전 단계입니다. 아래 단추로 기록 파일을 보내 주세요.</p>
+  <div class="row" style="margin-top:10px"><button type="button" class="btn" id="share">기록 보내기</button><button type="button" class="btn o" id="copy">글로 복사</button></div>
+  <p class="msg" id="sent"></p>
+</section>
+<section>
+  <h2>건물 목록</h2>
+  <p class="msg" id="impinfo" style="margin-top:0">아직 가져오지 않았습니다.</p>
+  <label class="btn o s" for="bfile" style="margin-top:10px">새 목록으로 바꾸기</label>
+  <input type="file" id="bfile" accept=".json,application/json" class="hide">
+</section>
+</div>
+</main>
+
+<nav class="tab">
+  <button type="button" data-v="pick" aria-current="page">건물</button>
+  <button type="button" data-v="rec">기록하기</button>
+  <button type="button" data-v="list">모아 보기</button>
+</nav>
+
+<script src="leaflet/leaflet.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

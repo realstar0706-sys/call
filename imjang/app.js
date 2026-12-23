@@ -1,0 +1,300 @@
+/* 임장 기록 앱. 기록은 이 휴대폰 안에만 저장한다 (localStorage). */
+(function () {
+  'use strict';
+  var $ = function (id) { return document.getElementById(id); };
+  var KEY = 'imjang.v1';
+  var BKEY = 'imjang.buildings';
+  var STATUS = ['공실', '영업 중', '공사 중', '거래완료', '모름'];
+  var TAGS = ['즉시 입주', '1층 전면', '코너', '주차 편함', '덕트 있음', '배수 있음', '가스 있음', '기둥 있음', '단차 있음', '화장실 내부', '현수막 있음', '렌탈 있음'];
+  var SRC = ['주인', '세입자', '관리실', '현수막', '다른 사무소 광고', '눈으로만 봄'];
+
+  var st = load();
+  var B = [];           // 건물 목록
+  var me = null;        // {la, lo, acc, ts}
+  var cur = st.cur || null;   // 지금 고른 곳 {bi|custom, name, dong, jibun, ho, since}
+  var pick = { status: '', tags: {}, src: '' };
+  var editId = null;
+  var map, layer, meMarker;
+
+  function load() {
+    try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.recs) return s; } catch (e) {}
+    return { recs: [], marks: [], custom: [], cur: null, sentAt: 0 };
+  }
+  function persist() {
+    st.cur = cur;
+    try { localStorage.setItem(KEY, JSON.stringify(st)); return true; }
+    catch (e) { toast('저장 공간이 부족합니다. 기록을 보낸 뒤 지워 주세요.'); return false; }
+  }
+  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]; }); }
+  function pad(n) { return (n < 10 ? '0' : '') + n; }
+  function hm(ts) { var d = new Date(ts); return pad(d.getHours()) + ':' + pad(d.getMinutes()); }
+  function ymd(ts) { var d = new Date(ts); return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()); }
+  function toast(t) {
+    var el = document.createElement('div'); el.className = 'toast'; el.setAttribute('role', 'status'); el.textContent = t;
+    document.body.appendChild(el); setTimeout(function () { el.remove(); }, 2600);
+  }
+  function dist(a, b, c, d) {
+    var R = 6371000, x = (d - b) * Math.PI / 180 * Math.cos((a + c) * Math.PI / 360), y = (c - a) * Math.PI / 180;
+    return Math.sqrt(x * x + y * y) * R;
+  }
+  function dtxt(m) { return m < 1000 ? Math.round(m / 10) * 10 + 'm' : (m / 1000).toFixed(1) + 'km'; }
+  function bname(b) { return b.name || (b.dong + ' ' + b.jibun); }
+
+  /* ---------- 건물 목록 ---------- */
+  /* 건물 목록은 인터넷에 올려 두지 않는다. 받은 파일을 한 번 가져오면 이 휴대폰에 보관된다. */
+  function setB(d) {
+    B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6] }; });
+    $('imp').classList.add('hide');
+    $('impinfo').textContent = '건물 ' + B.length + '곳 (' + (d.v || '') + ' 기준)';
+    renderList();
+  }
+  function allB() { return B.concat(st.custom.map(function (c) { return { dong: c.dong || '새 건물', la: c.la, lo: c.lo, name: c.name, jibun: c.jibun || '', use: '직접 등록', fl: '', custom: c.id }; })); }
+  function renderList() {
+    var q = $('q').value.trim().replace(/\s+/g, '').toLowerCase();
+    var arr = allB();
+    if (q) arr = arr.filter(function (b) { return (b.name + b.dong + b.jibun).replace(/\s+/g, '').toLowerCase().indexOf(q) >= 0; });
+    if (me) { arr.forEach(function (b) { b.d = (b.la != null) ? dist(me.la, me.lo, b.la, b.lo) : 9e9; }); arr.sort(function (a, b) { return a.d - b.d; }); }
+    else if (!q) arr = [];
+    var top = arr.slice(0, q ? 30 : 12);
+    $('blist').innerHTML = top.map(function (b) {
+      return '<li><button type="button" data-i="' + esc(b.custom ? 'c:' + b.custom : 'b:' + b.i) + '"><span><b>' + esc(bname(b)) + '</b><small>' +
+        esc(b.dong + ' ' + b.jibun) + (b.fl ? ' · ' + esc(b.fl) + '층' : '') + (b.use ? ' · ' + esc(b.use) : '') + '</small></span>' +
+        (me && b.d < 9e8 ? '<i>' + dtxt(b.d) + '</i>' : '') + '</button></li>';
+    }).join('') || (q ? '<li><p class="msg">찾는 건물이 없습니다. 아래에서 새로 등록할 수 있습니다.</p></li>' : '');
+    drawPins(top);
+  }
+  function drawPins(arr) {
+    if (!map) return;
+    layer.clearLayers();
+    arr.forEach(function (b) {
+      if (b.la == null) return;
+      L.marker([b.la, b.lo], { title: bname(b), icon: L.divIcon({ className: '', iconSize: [16, 16], html: '<div class="pin"></div>' }) })
+        .addTo(layer).on('click', function () { choose(b); });
+    });
+  }
+  function findB(id) {
+    var a = allB();
+    for (var i = 0; i < a.length; i++) { if ((a[i].custom ? 'c:' + a[i].custom : 'b:' + a[i].i) === id) return a[i]; }
+    return null;
+  }
+  function choose(b) {
+    cur = { id: b.custom ? 'c:' + b.custom : 'b:' + b.i, name: bname(b), dong: b.dong, jibun: b.jibun, ho: '', since: Date.now() };
+    $('ho').value = '';
+    persist(); renderNow(); show('rec');
+    $('ho').focus();
+  }
+
+  /* ---------- 내 위치 ---------- */
+  function locate() {
+    if (!navigator.geolocation) { $('locmsg').textContent = '이 브라우저는 위치를 지원하지 않습니다. 이름으로 찾아 주세요.'; return; }
+    $('locmsg').textContent = '위치를 찾는 중입니다…'; $('locmsg').className = 'msg';
+    navigator.geolocation.getCurrentPosition(function (p) {
+      me = { la: p.coords.latitude, lo: p.coords.longitude, acc: Math.round(p.coords.accuracy), ts: Date.now() };
+      $('locmsg').textContent = '내 위치를 잡았습니다 (오차 약 ' + me.acc + 'm). 가까운 순서입니다.';
+      if (map) {
+        if (!meMarker) meMarker = L.marker([me.la, me.lo], { icon: L.divIcon({ className: '', iconSize: [18, 18], html: '<div class="me"></div>' }), zIndexOffset: 1000, title: '내 위치' }).addTo(map);
+        else meMarker.setLatLng([me.la, me.lo]);
+        map.setView([me.la, me.lo], 17);
+      }
+      renderList();
+    }, function (e) {
+      $('locmsg').className = 'msg warn';
+      $('locmsg').textContent = e.code === 1 ? '위치 권한이 꺼져 있습니다. 주소창 왼쪽 자물쇠에서 위치를 허용해 주세요.' : '위치를 찾지 못했습니다. 다시 누르거나 이름으로 찾아 주세요.';
+    }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 });
+  }
+
+  /* ---------- 지금 고른 곳 ---------- */
+  function renderNow() {
+    if (!cur) { $('now').classList.add('hide'); return; }
+    $('now').classList.remove('hide');
+    $('nowname').textContent = cur.name + (cur.ho ? ' ' + cur.ho : '');
+    $('nowsince').textContent = cur.ho ? hm(cur.since) + '부터 찍은 사진이 여기로 정리됩니다' : '호실을 정해 주세요';
+  }
+  function startMark(ho) {
+    if (!cur) { toast('먼저 건물을 골라 주세요.'); show('pick'); return false; }
+    ho = (ho || '').trim();
+    if (!ho) { toast('호실을 적거나 건물 공용을 눌러 주세요.'); return false; }
+    if (/^\d+$/.test(ho)) ho += '호';
+    cur.ho = ho; cur.since = Date.now();
+    st.marks.push({ id: uid(), ts: cur.since, bid: cur.id, name: cur.name, dong: cur.dong, jibun: cur.jibun, ho: ho, la: me ? me.la : null, lo: me ? me.lo : null, acc: me ? me.acc : null });
+    persist(); renderNow();
+    toast(cur.name + ' ' + ho + ' 시작');
+    return true;
+  }
+
+  /* ---------- 기록 ---------- */
+  function chips(el, items, multi, get, set) {
+    el.innerHTML = items.map(function (t) { return '<button type="button" aria-pressed="' + (get(t) ? 'true' : 'false') + '">' + esc(t) + '</button>'; }).join('');
+    el.onclick = function (e) {
+      var b = e.target.closest('button'); if (!b) return;
+      set(b.textContent); chips(el, items, multi, get, set);
+    };
+  }
+  function renderChips() {
+    chips($('c-status'), STATUS, false, function (t) { return pick.status === t; }, function (t) { pick.status = pick.status === t ? '' : t; });
+    chips($('c-tags'), TAGS, true, function (t) { return !!pick.tags[t]; }, function (t) { if (pick.tags[t]) delete pick.tags[t]; else pick.tags[t] = 1; });
+    chips($('c-src'), SRC, false, function (t) { return pick.src === t; }, function (t) { pick.src = pick.src === t ? '' : t; });
+  }
+  function num(id) { var v = $(id).value.trim(); return v === '' ? null : Number(v); }
+  function clearForm() {
+    pick = { status: '', tags: {}, src: '' }; editId = null;
+    ['f-dep', 'f-rent', 'f-prem', 'f-mng', 'memo'].forEach(function (i) { $(i).value = ''; });
+    $('save').textContent = '저장'; renderChips();
+  }
+  function save() {
+    if (!cur) { toast('먼저 건물을 골라 주세요.'); show('pick'); return; }
+    if (!cur.ho) { if (!startMark($('ho').value)) return; }
+    var hasCond = ['f-dep', 'f-rent', 'f-prem', 'f-mng'].some(function (i) { return $(i).value.trim() !== ''; });
+    if (!pick.status) { toast('상태를 하나 골라 주세요.'); return; }
+    if (hasCond && !pick.src) { toast('금액을 어디서 들었는지 골라 주세요.'); return; }
+    var r = editId ? st.recs.filter(function (x) { return x.id === editId; })[0] : null;
+    if (!r) { r = { id: uid(), ts: Date.now(), bid: cur.id, name: cur.name, dong: cur.dong, jibun: cur.jibun, ho: cur.ho, la: me ? me.la : null, lo: me ? me.lo : null, acc: me ? me.acc : null }; st.recs.push(r); }
+    else r.edited = Date.now();
+    r.status = pick.status; r.tags = Object.keys(pick.tags); r.src = pick.src;
+    r.dep = num('f-dep'); r.rent = num('f-rent'); r.prem = num('f-prem'); r.mng = num('f-mng');
+    r.memo = $('memo').value.trim();
+    if (!persist()) return;
+    toast('저장했습니다. 다음 호실은 호실만 바꾸면 됩니다.');
+    clearForm(); $('ho').value = ''; cur.ho = ''; persist(); renderNow(); renderRecs(); hdr();
+    window.scrollTo(0, 0);
+  }
+  function won(v) { return v == null ? '' : v.toLocaleString('ko-KR'); }
+  function line(r) {
+    var p = [];
+    if (r.status) p.push(r.status);
+    if (r.dep != null || r.rent != null) p.push('보증금 ' + (won(r.dep) || '?') + ' / 월세 ' + (won(r.rent) || '?'));
+    if (r.prem != null) p.push('권리금 ' + won(r.prem));
+    if (r.mng != null) p.push('관리비 ' + won(r.mng));
+    if (r.src) p.push('들은 곳: ' + r.src);
+    if (r.tags && r.tags.length) p.push(r.tags.join(', '));
+    return p.join(' · ');
+  }
+  function renderRecs() {
+    var recs = st.recs.slice().sort(function (a, b) { return b.ts - a.ts; });
+    $('lh').textContent = '기록 ' + recs.length + '건';
+    $('recs').innerHTML = recs.map(function (r) {
+      return '<div class="rec"><b>' + esc(r.name + ' ' + r.ho) + '</b><p>' + esc(ymd(r.ts) + ' ' + hm(r.ts) + ' · ' + r.dong + ' ' + r.jibun) + '</p><p>' + esc(line(r)) + '</p>' +
+        (r.memo ? '<p>' + esc(r.memo) + '</p>' : '') +
+        '<div class="row"><button type="button" data-e="' + esc(r.id) + '">고치기</button><button type="button" data-d="' + esc(r.id) + '">지우기</button></div></div>';
+    }).join('') || '<p class="msg" style="margin:0">아직 기록이 없습니다.</p>';
+    var n = st.recs.filter(function (r) { return r.ts > (st.sentAt || 0) || (r.edited || 0) > (st.sentAt || 0); }).length;
+    $('sent').textContent = st.sentAt ? '마지막으로 보낸 때: ' + ymd(st.sentAt) + ' ' + hm(st.sentAt) + ' · 그 뒤 새 기록 ' + n + '건' : '';
+  }
+  function edit(id) {
+    var r = st.recs.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+    cur = { id: r.bid, name: r.name, dong: r.dong, jibun: r.jibun, ho: r.ho, since: Date.now() };
+    editId = id; pick = { status: r.status || '', tags: {}, src: r.src || '' };
+    (r.tags || []).forEach(function (t) { pick.tags[t] = 1; });
+    $('ho').value = r.ho; $('f-dep').value = r.dep == null ? '' : r.dep; $('f-rent').value = r.rent == null ? '' : r.rent;
+    $('f-prem').value = r.prem == null ? '' : r.prem; $('f-mng').value = r.mng == null ? '' : r.mng; $('memo').value = r.memo || '';
+    $('save').textContent = '고친 내용 저장'; renderChips(); renderNow(); show('rec');
+  }
+  function del(id) {
+    var r = st.recs.filter(function (x) { return x.id === id; })[0]; if (!r) return;
+    var b = document.querySelector('[data-d="' + id + '"]');
+    if (b && b.dataset.sure !== '1') { b.dataset.sure = '1'; b.textContent = '한 번 더 누르면 지웁니다'; setTimeout(function () { if (b.isConnected) { b.dataset.sure = ''; b.textContent = '지우기'; } }, 3000); return; }
+    st.recs = st.recs.filter(function (x) { return x.id !== id; }); persist(); renderRecs(); hdr();
+  }
+
+  /* ---------- 보내기 ---------- */
+  function payload() {
+    return { app: 'imjang', v: 1, exportedAt: new Date().toISOString(), marks: st.marks, records: st.recs, newBuildings: st.custom };
+  }
+  function asText() {
+    return st.recs.slice().sort(function (a, b) { return a.ts - b.ts; }).map(function (r) {
+      return '[' + ymd(r.ts) + ' ' + hm(r.ts) + '] ' + r.dong + ' ' + r.jibun + ' ' + r.name + ' ' + r.ho + '\n' + line(r) + (r.memo ? '\n' + r.memo : '');
+    }).join('\n\n');
+  }
+  function markSent() { st.sentAt = Date.now(); persist(); renderRecs(); }
+  function share() {
+    if (!st.recs.length && !st.marks.length) { toast('보낼 기록이 없습니다.'); return; }
+    var name = '임장기록_' + ymd(Date.now()).replace(/-/g, '') + '_' + hm(Date.now()).replace(':', '') + '.json';
+    var blob = new Blob([JSON.stringify(payload(), null, 1)], { type: 'application/json' });
+    var file; try { file = new File([blob], name, { type: 'application/json' }); } catch (e) {}
+    if (file && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file], title: name }).then(markSent).catch(function () {});
+      return;
+    }
+    var a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click();
+    setTimeout(function () { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+    markSent(); toast('기록 파일을 내려받았습니다.');
+  }
+  function copy() {
+    var t = asText(); if (!t) { toast('복사할 기록이 없습니다.'); return; }
+    (navigator.clipboard ? navigator.clipboard.writeText(t) : Promise.reject()).then(function () { toast('복사했습니다.'); }, function () {
+      var ta = document.createElement('textarea'); ta.value = t; document.body.appendChild(ta); ta.select();
+      try { document.execCommand('copy'); toast('복사했습니다.'); } catch (e) { toast('복사하지 못했습니다.'); } ta.remove();
+    });
+  }
+
+  /* ---------- 화면 ---------- */
+  function show(v) {
+    ['pick', 'rec', 'list'].forEach(function (k) { $('v-' + k).classList.toggle('hide', k !== v); });
+    Array.prototype.forEach.call(document.querySelectorAll('.tab button'), function (b) { if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    if (v === 'pick' && map) setTimeout(function () { map.invalidateSize(); }, 50);
+    if (v === 'list') renderRecs();
+    window.scrollTo(0, 0);
+  }
+  function hdr() {
+    var today = ymd(Date.now());
+    var n = st.recs.filter(function (r) { return ymd(r.ts) === today; }).length;
+    $('hdr').textContent = '오늘 ' + n + '건' + (navigator.onLine ? '' : ' · 연결 끊김(기록은 저장됩니다)');
+  }
+  function newBuilding() {
+    var box = document.createElement('section');
+    box.innerHTML = '<h2>새 건물 등록</h2><label for="nb-n">건물 이름</label><input type="text" id="nb-n" autocomplete="off">' +
+      '<label for="nb-j">동과 지번 (아는 만큼)</label><input type="text" id="nb-j" placeholder="예: 청당동 123-4" autocomplete="off">' +
+      '<p class="msg">' + (me ? '지금 내 위치가 함께 저장됩니다.' : '내 위치를 먼저 누르면 위치도 함께 저장됩니다.') + '</p>' +
+      '<div class="row" style="margin-top:10px"><button type="button" class="btn" id="nb-ok">등록</button><button type="button" class="btn o" id="nb-x">취소</button></div>';
+    $('v-pick').appendChild(box); $('newb').disabled = true; $('nb-n').focus();
+    $('nb-x').onclick = function () { box.remove(); $('newb').disabled = false; };
+    $('nb-ok').onclick = function () {
+      var n = $('nb-n').value.trim(), j = $('nb-j').value.trim();
+      if (!n && !j) { toast('이름이나 지번 중 하나는 적어 주세요.'); return; }
+      var c = { id: uid(), name: n || j, dong: '', jibun: j, la: me ? me.la : null, lo: me ? me.lo : null, ts: Date.now() };
+      st.custom.push(c); persist(); box.remove(); $('newb').disabled = false;
+      choose({ custom: c.id, name: c.name, dong: '새 건물', jibun: j });
+    };
+  }
+
+  function init() {
+    renderChips(); renderNow(); hdr(); renderRecs();
+    if (cur && cur.ho) $('ho').value = cur.ho;
+    document.querySelector('.tab').onclick = function (e) { var b = e.target.closest('button'); if (b) show(b.dataset.v); };
+    $('loc').onclick = locate;
+    $('q').oninput = renderList;
+    $('blist').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var x = findB(b.dataset.i); if (x) choose(x); };
+    $('newb').onclick = newBuilding;
+    $('nowclear').onclick = function () { show('pick'); };
+    $('common').onclick = function () { $('ho').value = '건물 공용'; startMark('건물 공용'); };
+    $('mark').onclick = function () { startMark($('ho').value); };
+    $('save').onclick = save;
+    $('recs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.e) edit(b.dataset.e); else if (b.dataset.d) del(b.dataset.d); };
+    $('share').onclick = share; $('copy').onclick = copy;
+    window.addEventListener('online', hdr); window.addEventListener('offline', hdr);
+
+    if (window.L) {
+      map = L.map('map', { zoomControl: false, attributionControl: true }).setView([36.7845, 127.1535], 15);
+      map.attributionControl.setPrefix(false);
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
+      layer = L.layerGroup().addTo(map);
+    } else { $('map').classList.add('hide'); }
+
+    $('bfile').onchange = function () {
+      var f = $('bfile').files[0]; if (!f) return;
+      f.text().then(function (t) {
+        var d = JSON.parse(t);
+        if (!d || !Array.isArray(d.b) || !d.b.length) throw new Error('shape');
+        localStorage.setItem(BKEY, JSON.stringify(d));
+        setB(d); toast('건물 ' + d.b.length + '곳을 가져왔습니다.');
+      }).catch(function () { toast('건물 목록 파일이 아닙니다. 받은 파일을 다시 골라 주세요.'); });
+      $('bfile').value = '';
+    };
+    try { var saved = JSON.parse(localStorage.getItem(BKEY) || 'null'); if (saved && saved.b) setB(saved); } catch (e) {}
+    if (!B.length) $('imp').classList.remove('hide');
+
+    if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
+  }
+  init();
+})();
