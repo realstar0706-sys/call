@@ -1,5 +1,5 @@
 /* 앱 화면을 휴대폰에 보관해 신호가 약해도 열리게 한다. */
-var C = 'imjang-v5';
+var C = 'imjang-v6';
 var SHELL = ['./', 'index.html', 'app.js', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'leaflet/leaflet.css', 'leaflet/leaflet.js'];
 self.addEventListener('install', function (e) {
   /* 하나가 실패해도 나머지는 보관한다. */

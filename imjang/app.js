@@ -239,7 +239,7 @@
   function clearForm() {
     pick = { status: '', tags: {}, src: '' }; editId = null;
     ['f-dep', 'f-rent', 'f-prem', 'f-mng', 'memo'].forEach(function (i) { $(i).value = ''; });
-    $('save').textContent = '저장'; renderChips();
+    $('save2').textContent = '저장'; renderChips();
   }
   function save() {
     if (!cur) { toast('먼저 건물을 골라 주세요.'); show('pick'); return; }
@@ -292,7 +292,7 @@
     (r.tags || []).forEach(function (t) { pick.tags[t] = 1; });
     $('ho').value = r.ho; $('f-dep').value = r.dep == null ? '' : r.dep; $('f-rent').value = r.rent == null ? '' : r.rent;
     $('f-prem').value = r.prem == null ? '' : r.prem; $('f-mng').value = r.mng == null ? '' : r.mng; $('memo').value = r.memo || '';
-    $('save').textContent = '고친 내용 저장'; renderChips(); renderNow(); show('rec');
+    $('save2').textContent = '고친 내용 저장'; renderChips(); renderNow(); show('rec');
   }
   function del(id) {
     var r = st.recs.filter(function (x) { return x.id === id; })[0]; if (!r) return;
@@ -478,7 +478,7 @@
     $('nowclear').onclick = function () { show('pick'); };
     $('common').onclick = function () { $('ho').value = '건물 공용'; startMark('건물 공용'); };
     $('mark').onclick = function () { startMark($('ho').value); };
-    $('save').onclick = save;
+    $('save').onclick = $('save2').onclick = save;
     $('recs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.e) edit(b.dataset.e); else if (b.dataset.d) del(b.dataset.d); };
     $('share').onclick = share; $('copy').onclick = copy;
     $('cam').onchange = $('alb').onchange = function (e) { addPhotos(e.target.files); e.target.value = ''; };
