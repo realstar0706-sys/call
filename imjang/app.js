@@ -17,7 +17,7 @@
   var map, layer, meMarker;
   var cat = '';         // 분류 단추: '' 전체, r 월세, s 매매, y 예비, v 임장함, n 임장 전
   var hasCat = false;
-  var CATS = [['', '전체'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['v', '임장함'], ['n', '임장 전']];
+  var CATS = [['', '전체'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['d', '임장완료'], ['p', '임장진행'], ['n', '임장필요']];
 
   function load() {
     try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.recs) return s; } catch (e) {}
@@ -69,11 +69,18 @@
   }
   function vOf(b, V) { return V[b.custom ? 'c:' + b.custom : bkey(b.dong, b.jibun)] || null; }
   function md(ts) { var d = new Date(ts); return (d.getMonth() + 1) + '/' + d.getDate(); }
-  /* 임장한 것으로 보는 기준(12-23 사장님): 매물장에 주인이나 임차인 전화번호가 적혀 있는 줄. 앱 기록은 따로 표시한다. */
+  /* 임장 단계(12-23 사장님). 기준은 매물장에 주인이나 임차인 전화번호가 적혀 있는지다.
+     d 임장완료: 매물장에 있는 그 건물 줄 모두에 전화번호가 있다.
+     p 임장진행: 일부 줄에만 전화번호가 있거나, 앱에 기록만 남겼다.
+     n 임장필요: 전화번호도 앱 기록도 없다. */
+  function stage(b, V) {
+    if (b.vt > 0 && b.vn >= b.vt) return 'd';
+    if (b.vn > 0 || vOf(b, V)) return 'p';
+    return 'n';
+  }
   function inCat(b, V) {
     if (!cat) return true;
-    if (cat === 'v') return b.vn > 0;
-    if (cat === 'n') return !(b.vn > 0);
+    if (cat === 'd' || cat === 'p' || cat === 'n') return stage(b, V) === cat;
     return b[cat] > 0;
   }
   function renderCats(arr, V) {
@@ -108,8 +115,10 @@
     if (b.r) t.push('<em class="t r">월세 ' + b.r + '</em>');
     if (b.s) t.push('<em class="t s">매매 ' + b.s + '</em>');
     if (b.y) t.push('<em class="t y">예비 ' + b.y + '</em>');
-    if (b.vn) t.push('<em class="t v">✓ 임장 ' + b.vn + (b.vt > b.vn ? '/' + b.vt : '') + '</em>');
-    if (v) t.push('<em class="t a">앱 기록 ' + md(v.last) + '</em>');
+    var sg = stage(b, V);
+    if (sg === 'd') t.push('<em class="t v">✓ 임장완료 ' + b.vn + '</em>');
+    else if (sg === 'p') t.push('<em class="t a">임장진행' + (b.vt ? ' ' + b.vn + '/' + b.vt : '') + (v ? ' · 앱 기록 ' + md(v.last) : '') + '</em>');
+    else if (b.r || b.s || b.y) t.push('<em class="t n">임장필요</em>');
     return t.length ? '<span class="tg">' + t.join('') + '</span>' : '';
   }
   function drawPins(arr, V) {
@@ -117,9 +126,9 @@
     layer.clearLayers();
     arr.forEach(function (b) {
       if (b.la == null) return;
-      var v = b.vn > 0, cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
-      var html = '<div class="pin ' + cls + (v ? ' vis' : '') + '">' + (v ? '✓' : (n || '')) + '</div>';
-      L.marker([b.la, b.lo], { title: bname(b) + (v ? ' (임장함)' : ''), zIndexOffset: v ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
+      var sg = stage(b, V), cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
+      var html = '<div class="pin ' + cls + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + (sg === 'd' ? '✓' : (n || '')) + '</div>';
+      L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : ' (임장필요)'), zIndexOffset: sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
         .addTo(layer).on('click', function () { choose(b); });
     });
   }
@@ -142,10 +151,11 @@
     Object.keys(seen).forEach(function (h) { if (!had[h]) list.push([h, '', 0]); });
     el.innerHTML = list.map(function (h) {
       var lab = (h[1].indexOf('r') >= 0 ? '월세' : '') + (h[1] === 'rs' ? '·' : '') + (h[1].indexOf('s') >= 0 ? '매매' : '');
-      if (seen[h[0]]) lab += (lab ? ' · ' : '') + '앱 기록';
-      return '<button type="button" data-h="' + esc(h[0]) + '" class="' + (h[2] ? 'vis' : '') + '">' + (h[2] ? '✓ ' : '') + esc(h[0]) + (lab ? '<small>' + lab + '</small>' : '') + '</button>';
+      var sg = h[2] ? '임장완료' : (seen[h[0]] ? '임장진행' : '임장필요');
+      lab += (lab ? ' · ' : '') + sg;
+      return '<button type="button" data-h="' + esc(h[0]) + '" class="' + (h[2] ? 'vis' : (seen[h[0]] ? 'prog' : '')) + '">' + (h[2] ? '✓ ' : '') + esc(h[0]) + '<small>' + lab + '</small></button>';
     }).join('');
-    $('hosmsg').textContent = list.length ? '매물장에 있는 호실입니다. ✓는 매물장에 주인이나 임차인 전화번호가 있는 곳입니다. 누르면 바로 시작합니다.' : '';
+    $('hosmsg').textContent = list.length ? '임장완료는 매물장에 주인이나 임차인 전화번호가 있는 호실, 임장진행은 앱에 기록만 남긴 호실입니다. 누르면 바로 시작합니다.' : '';
   }
 
   /* ---------- 내 위치 ---------- */
