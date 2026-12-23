@@ -387,14 +387,19 @@
     var n = cur && cur.ho ? PH.filter(function (p) { return p.bid === cur.id && p.ho === cur.ho; }).length : 0;
     el.textContent = cur && cur.ho ? (n ? '이 호실 사진 ' + n + '장을 담았습니다.' : '아직 담은 사진이 없습니다.') : '호실을 시작하면 사진이 그 호실에 묶입니다.';
     var left = PH.filter(function (p) { return !p.sent; }).length;
-    $('phsent').textContent = '사진 ' + PH.length + '장 · 아직 안 보낸 사진 ' + left + '장';
-    $('phshare').disabled = !left;
+    $('phsent').textContent = '사진 ' + PH.length + '장 · 아직 안 보낸 사진 ' + left + '장 (사진은 한 번에 5장씩 나갑니다)';
+
   }
   function sharePhotos() {
     var todo = PH.filter(function (p) { return !p.sent; }).slice(0, 5);
-    if (!todo.length) { toast('보낼 사진이 없습니다.'); return; }
+    var hasRec = st.recs.length || st.marks.length;
+    if (!todo.length && !hasRec) { toast('보낼 기록이나 사진이 없습니다.'); return; }
+    /* 기록 파일(글)과 사진을 한 번에 보낸다. 기록 파일은 매번 전체를 새로 만들어 함께 넣는다. */
+    var recFile = null;
+    if (hasRec) { try { recFile = new File([JSON.stringify(payload(), null, 1)], '임장기록_' + ymd(Date.now()).replace(/-/g, '') + '_' + hm(Date.now()).replace(':', '') + '.txt', { type: 'text/plain' }); } catch (e) {} }
+    if (!todo.length) { go(recFile ? [recFile] : []); return; }
     dbOpen(function (d) {
-      var files = [], st_ = d.transaction('ph').objectStore('ph'), n = 0;
+      var files = recFile ? [recFile] : [], st_ = d.transaction('ph').objectStore('ph'), n = 0;
       todo.forEach(function (p) {
         var q = st_.get(p.id);
         q.onsuccess = function () {
@@ -404,12 +409,14 @@
       });
     });
     function mark() {
+      if (hasRec) markSent();
+      if (!todo.length) { toast('기록을 보냈습니다.'); return; }
       dbOpen(function (d) {
         var t = d.transaction('ph', 'readwrite'), s2 = t.objectStore('ph');
         todo.forEach(function (p) { var q = s2.get(p.id); q.onsuccess = function () { if (q.result) { q.result.sent = Date.now(); s2.put(q.result); } }; });
         t.oncomplete = function () {
           phLoad(); var left = PH.filter(function (p) { return !p.sent; }).length - todo.length;
-          toast(left > 0 ? todo.length + '장을 보냈습니다. 남은 ' + left + '장은 한 번 더 눌러 주세요.' : '사진을 모두 보냈습니다.');
+          toast(left > 0 ? '기록과 사진 ' + todo.length + '장을 보냈습니다. 남은 사진 ' + left + '장은 한 번 더 눌러 주세요.' : '기록과 사진을 모두 보냈습니다.');
         };
       });
     }
@@ -420,7 +427,7 @@
     function go(files) {
       var ok = false; try { ok = !!(navigator.canShare && navigator.canShare({ files: files })); } catch (e) {}
       if (!ok) { down(files); return; }
-      navigator.share({ files: files, title: '임장 사진 ' + files.length + '장' }).then(mark, function (e) {
+      navigator.share({ files: files, title: '임장 기록과 사진' }).then(mark, function (e) {
         if (e && e.name === 'AbortError') { toast('보내기를 취소했습니다.'); return; }
         down(files);
       });
@@ -480,9 +487,9 @@
     $('mark').onclick = function () { startMark($('ho').value); };
     $('save').onclick = $('save2').onclick = save;
     $('recs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.e) edit(b.dataset.e); else if (b.dataset.d) del(b.dataset.d); };
-    $('share').onclick = share; $('copy').onclick = copy;
+    $('share').onclick = sharePhotos; $('copy').onclick = copy;
     $('cam').onchange = $('alb').onchange = function (e) { addPhotos(e.target.files); e.target.value = ''; };
-    $('phshare').onclick = sharePhotos;
+
     phLoad();
     window.addEventListener('online', hdr); window.addEventListener('offline', hdr);
 
