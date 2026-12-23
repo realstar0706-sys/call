@@ -16,7 +16,7 @@
   var pick = { status: '', tags: {}, src: '' };
   var editId = null;
   var map, layer, meMarker;
-  var PH = [], idb = null;   /* PH: 사진 목록(사진 자체는 빼고 정보만). 사진은 휴대폰 안 저장소(IndexedDB)에 둔다. */
+  var PH = [], idb = null, pinSrc = [];   /* PH: 사진 목록(사진 자체는 빼고 정보만). 사진은 휴대폰 안 저장소(IndexedDB)에 둔다. */
   /* 현장에서 모을 필요정보. 전화번호는 앱에 적지 않고 매물장에 적으며, 적히면 임장완료가 된다. */
   var NEED = [
     ['상태', function (m) { return !!m.status && m.status !== '모름'; }],
@@ -116,7 +116,7 @@
     var q = $('q').value.trim().replace(/\s+/g, '').toLowerCase();
     var arr = allB();
     if (q) arr = arr.filter(function (b) { return (b.name + b.dong + b.jibun).replace(/\s+/g, '').toLowerCase().indexOf(q) >= 0; });
-    var base = arr;
+    var base = arr, pinAll = arr;
     if (me) { arr.forEach(function (b) { b.d = (b.la != null) ? dist(me.la, me.lo, b.la, b.lo) : 9e9; }); arr.sort(function (a, b) { return a.d - b.d; }); }
     else if (!q && !cat) arr = [];
     var V = visits();
@@ -124,13 +124,14 @@
     var near = me ? arr.filter(function (b) { return b.d <= 1000; }) : base;
     renderCats(near, V);
     arr = arr.filter(function (b) { return inCat(b, V); });
+    pinSrc = pinAll.filter(function (b) { return inCat(b, V); });
     var top = arr.slice(0, q || cat ? 40 : 15);
     $('blist').innerHTML = top.map(function (b) {
       return '<li><button type="button" data-i="' + esc(b.custom ? 'c:' + b.custom : 'b:' + b.i) + '"><span><b>' + esc(bname(b)) + '</b><small>' +
         esc(b.dong + ' ' + b.jibun) + (b.fl ? ' · ' + esc(b.fl) + '층' : '') + (b.use ? ' · ' + esc(b.use) : '') + '</small>' + tags(b, V) + '</span>' +
         (me && b.d < 9e8 ? '<i>' + dtxt(b.d) + '</i>' : '') + '</button></li>';
     }).join('') || (q ? '<li><p class="msg">찾는 건물이 없습니다. 아래에서 새로 등록할 수 있습니다.</p></li>' : '');
-    drawPins(top, V);
+    drawPins(null, V);
   }
   function tags(b, V) {
     var t = [], v = vOf(b, V);
@@ -147,8 +148,16 @@
     else t.push('<em class="t x">무임장</em>');
     return t.length ? '<span class="tg">' + t.join('') + '</span>' : '';
   }
+  /* 핀은 가까운 목록 15곳만이 아니라, 지금 지도에 보이는 범위의 건물을 모두 그린다(많으면 300곳까지). */
   function drawPins(arr, V) {
     if (!map) return;
+    V = V || visits();
+    var bd = map.getBounds().pad(0.15);
+    arr = pinSrc.filter(function (b) { return b.la != null && bd.contains([b.la, b.lo]); });
+    if (arr.length > 300) {
+      var rank = { p: 0, d: 1, n: 2, x: 3 };
+      arr = arr.map(function (b) { return [rank[stage(b, V)] * 10 - ((b.r || b.s) ? 5 : 0), b]; }).sort(function (a, b) { return a[0] - b[0]; }).slice(0, 300).map(function (x) { return x[1]; });
+    }
     layer.clearLayers();
     arr.forEach(function (b) {
       if (b.la == null) return;
@@ -499,6 +508,8 @@
       map.attributionControl.setPrefix(false);
       L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '© OpenStreetMap' }).addTo(map);
       layer = L.layerGroup().addTo(map);
+      L.control.zoom({ position: 'bottomright' }).addTo(map);
+      map.on('moveend', function () { drawPins(); });
     } else { $('map').classList.add('hide'); }
 
     $('bfile').onchange = function () {
