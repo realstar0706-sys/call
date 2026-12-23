@@ -1,7 +1,8 @@
 /* 임장 기록 앱. 기록은 이 휴대폰 안에만 저장한다 (localStorage). */
 (function () {
   'use strict';
-  var $ = function (id) { return document.getElementById(id); };
+  /* 화면 파일과 이 파일의 판이 잠깐 어긋나도(새로 올린 직후) 앱이 멈추지 않게, 없는 칸은 빈 칸으로 대신한다. */
+  function $(id) { return document.getElementById(id) || document.createElement('div'); }
   var KEY = 'imjang.v1';
   var BKEY = 'imjang.buildings';
   var STATUS = ['공실', '영업 중', '공사 중', '거래완료', '모름'];
