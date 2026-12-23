@@ -372,7 +372,8 @@
     var base = PH.filter(function (p) { return p.bid === cur.id && p.ho === cur.ho; }).length, done = 0, c = { id: cur.id, name: cur.name, dong: cur.dong, jibun: cur.jibun, ho: cur.ho };
     dbOpen(function (d) {
       files.forEach(function (f, i) {
-        shrink(f, function (b) {
+        /* 원본 그대로 담는다. 웹 화면 카메라로 찍은 사진은 갤러리에 남지 않을 수 있어서 줄이면 원본이 사라진다. */
+        (function (cb) { cb(f); })(function (b) {
           var ts = Date.now(), p = { id: uid(), ts: ts, bid: c.id, name: c.name, dong: c.dong, jibun: c.jibun, ho: c.ho, fn: phName(c, ts, base + i + 1), sent: 0, blob: b };
           var t = d.transaction('ph', 'readwrite'); t.objectStore('ph').put(p);
           t.oncomplete = function () { if (++done === files.length) { toast('사진 ' + done + '장을 담았습니다.'); phLoad(); } };
@@ -390,7 +391,7 @@
     $('phshare').disabled = !left;
   }
   function sharePhotos() {
-    var todo = PH.filter(function (p) { return !p.sent; }).slice(0, 10);
+    var todo = PH.filter(function (p) { return !p.sent; }).slice(0, 5);
     if (!todo.length) { toast('보낼 사진이 없습니다.'); return; }
     dbOpen(function (d) {
       var files = [], st_ = d.transaction('ph').objectStore('ph'), n = 0;
