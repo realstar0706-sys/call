@@ -216,8 +216,8 @@
   }
 
   /* ---------- 지금 고른 곳 ---------- */
-  /* 매물지도(사장님 계정으로만 열림). 원장에 있는 호실이면 그 카드로, 아니면 목록으로 연다.
-     카드 열쇠는 매물지도와 같은 '동지번|호수 숫자'이고, 주소 끝 글자는 매물지도의 cid()와 같은 셈이다. */
+  /* 매물지도(사장님 계정으로만 열림). 원장에 있는 호실이면 그 카드로(#c-), 아니면 그 건물의 카드로(#b-, 고른 호실이 있으면 층까지) 연다.
+     카드 열쇠는 매물지도와 같은 '동지번|호수 숫자', 건물 열쇠는 '동지번'이고, 주소 끝 글자는 매물지도의 cid()와 같은 셈이다. */
   var MAP = 'https://claude.ai/artifact/LGGKYtzaeBvjC3UXgannqu';
   function cid(t) {
     var a = 0x811c9dc5, b = 0x9e3779b9;
@@ -229,12 +229,18 @@
     if (!cur) return '';
     return cur.dong === '새 건물' ? (cur.jibun || cur.name) : String(cur.dong || '').split(' ').pop() + String(cur.jibun || '').replace(/\s+/g, '');
   }
+  function bldHash(k, ho) {   /* 동과 지번이 다 있어야 건물을 가려낼 수 있다(매물지도 bldKey()와 같은 꼴) */
+    var m = /([가-힣]+[동리가])\s*(산?\s*\d+(?:-\d+)?)/.exec(k);
+    if (!m) return '';
+    var fl = /^\s*\d{3,4}(?!\d)/.test(ho || '') ? Math.floor(parseInt(ho, 10) / 100) : 0;
+    return '#b-' + cid((m[1] + m[2]).replace(/\s/g, '')) + (fl ? '-' + fl : '');
+  }
   function renderMap() {
     var k = mapKey(), b = cur ? findB(cur.id) : null, ho = cur ? dig(cur.ho) : '';
     var hit = !!(ho && b && (b.hos || []).some(function (h) { return dig(h[0]) === ho; }));
-    $('gomap').href = MAP + (hit ? '#c-' + cid(k + '|' + ho) : '');
+    $('gomap').href = MAP + (hit ? '#c-' + cid(k + '|' + ho) : bldHash(k, cur ? cur.ho : ''));
     $('gomap').textContent = hit ? '매물지도에서 ' + cur.ho + ' 보기' : '매물지도에서 이 건물 보기';
-    $('gomsg').textContent = k ? '누르면 「' + k + '」를 복사합니다. 카드가 바로 안 뜨면 매물지도 검색 칸에 붙여 넣으세요.' : '';
+    $('gomsg').textContent = k ? '누르면 「' + k + '」를 복사합니다. 매물지도가 열리면 이 건물 카드가 바로 나옵니다. 안 나오면 검색 칸에 붙여 넣으세요.' : '';
   }
   function copyKey() {
     var k = mapKey(); if (!k) return;
