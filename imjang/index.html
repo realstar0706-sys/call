@@ -80,6 +80,10 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 .toast{position:fixed;left:50%;bottom:96px;transform:translateX(-50%);background:#17211d;color:#fff;padding:10px 16px;border-radius:12px;font-size:15px;z-index:2000;max-width:90%}
 .lg span{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;margin:0 10px 4px 0}
 .t.g{background:#fde2e2;color:#a31919}.pin.tg{box-shadow:0 0 0 4px #e02424}.tgbox{margin-top:10px;padding:10px 12px;border-radius:10px;background:#fdecec;color:#7a1414;font-size:14px}.tgbox ul{margin:6px 0 0;padding-left:18px}
+.note{border-top:1px solid var(--ln);border-bottom:1px solid var(--ln);margin:14px 0;padding:4px 0 14px}
+.tel{display:flex;gap:8px;align-items:center}.tel input{flex:1;border:1.5px solid var(--ln);border-radius:12px;padding:11px 12px;background:#fff;min-height:48px}.tel input.gu{border-color:var(--au);background:var(--aul)}.tel a{text-decoration:none}
+.gs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;color:#6b4e00}.gs:empty{display:none}.gs button{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid #cdbb91;background:#fff}
+.cand{border-top:1px solid var(--ln);padding:10px 0;margin-top:10px}.cand img{display:block;max-width:100%;border-radius:8px;border:1px solid var(--ln);margin-bottom:6px}.cand small{display:block;color:var(--sub);font-size:13px;margin-bottom:6px}.cand .chips button{padding:0 12px}
 </style>
 </head>
 <body>
@@ -115,6 +119,18 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <div class="chips hos" id="hos" style="margin-top:10px"></div>
   <a class="btn o w" id="gomap" target="_blank" rel="noopener" style="text-decoration:none;margin-top:10px">매물지도에서 이 건물 보기</a>
   <p class="msg" id="gomsg" style="margin:6px 0 0"></p>
+  <div class="note" id="note">
+    <p class="msg" id="n-where"></p>
+    <label for="memo">메모 (자판의 마이크로 말해도 됩니다)</label>
+    <textarea id="memo" placeholder="장점, 단점, 추천 업종, 들은 이야기"></textarea>
+    <p class="msg warn" style="margin-top:4px">메모는 PC로 보내는 기록 파일에 들어갑니다. 출입 비밀번호와 전화번호는 메모에 적지 마세요.</p>
+    <label for="n-owner">주인 번호</label><div class="tel"><input type="tel" id="n-owner" data-f="owner" inputmode="tel" autocomplete="off"><a class="btn o s hide" id="c-owner">전화</a></div><div class="gs" id="g-owner"></div>
+    <label for="n-tenant">임차인 번호</label><div class="tel"><input type="tel" id="n-tenant" data-f="tenant" inputmode="tel" autocomplete="off"><a class="btn o s hide" id="c-tenant">전화</a></div><div class="gs" id="g-tenant"></div>
+    <label for="n-office">관리실 번호 (건물 전체에 하나)</label><div class="tel"><input type="tel" id="n-office" data-f="office" inputmode="tel" autocomplete="off"><a class="btn o s hide" id="c-office">전화</a></div><div class="gs" id="g-office"></div>
+    <button type="button" class="btn o w" id="n-scan" style="margin-top:12px">담은 사진에서 번호 찾기</button>
+    <p class="msg" id="n-msg" role="status">사진을 찍거나 앨범에서 고르면 사진 속 전화번호를 읽어 맞는 칸에 넣습니다. 번호와 사진은 이 휴대폰 밖으로 나가지 않습니다.</p>
+    <div id="n-cand"></div>
+  </div>
   <div id="tgbox" class="tgbox hide"></div>
   <p class="msg" id="hosmsg"></p>
   <p class="msg">호실을 시작하면 그 시각부터 찍은 사진이 이 호실 것이 됩니다. 기록 파일을 보내면 PC가 그 시각을 보고 정리합니다.</p>
@@ -135,9 +151,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
     <div><label for="f-mng">관리비</label><input type="number" id="f-mng" inputmode="numeric"></div>
   </div>
   <label>들은 곳</label><div class="chips" id="c-src"></div>
-  <label for="memo">메모 (자판의 마이크로 말해도 됩니다)</label>
-  <textarea id="memo" placeholder="장점, 단점, 추천 업종, 들은 이야기"></textarea>
-  <p class="msg warn">출입 비밀번호와 연락처는 여기에 적지 마세요.</p>
+  <p class="msg">메모는 위의 메모 칸에 적은 것이 함께 저장됩니다.</p>
   <button type="button" class="btn w" id="save2" style="margin-top:12px">저장</button>
 </section>
 </div>
@@ -177,6 +191,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 </nav>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="app.js?v=15"></script>
+<script src="telscan.js?v=16"></script>
+<script src="app.js?v=16"></script>
 </body>
 </html>

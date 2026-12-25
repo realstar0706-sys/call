@@ -70,7 +70,8 @@
   /* 임장 기록이 있는 건물과 호실. 열쇠는 동|지번. */
   function visits() {
     var v = {};
-    st.marks.concat(st.recs, phMarks()).forEach(function (m) {
+    var notes = Object.keys(st.notes || {}).map(function (k) { return st.notes[k]; }).filter(function (n) { return n.ho && n.memo; }).map(function (n) { return { ts: 0, bid: n.bid || '', dong: n.dong, jibun: n.jibun, ho: n.ho, memo: n.memo }; });
+    st.marks.concat(st.recs, phMarks(), notes).forEach(function (m) {
       var k = m.bid && m.bid.indexOf('c:') === 0 ? m.bid : bkey(m.dong, m.jibun);
       var e = v[k] || (v[k] = { last: 0, hos: {} });
       if (m.ts > e.last) e.last = m.ts;
@@ -242,12 +243,130 @@
     $('gomap').textContent = hit ? '매물지도에서 ' + cur.ho + ' 보기' : '매물지도에서 이 건물 보기';
     $('gomsg').textContent = k ? '누르면 「' + k + '」를 복사합니다. 매물지도가 열리면 이 건물 카드가 바로 나옵니다. 안 나오면 검색 칸에 붙여 넣으세요.' : '';
   }
+  /* ---------- 메모와 번호 ---------- */
+  /* 메모·주인·임차인 번호는 호실마다, 관리실 번호는 건물마다 하나. 적는 대로 이 휴대폰 안(localStorage)에 저장한다.
+     번호는 기록 파일(payload)에 넣지 않는다. 사진에서 찾은 번호는 g(추정)로 표시하고 사장님이 확인하면 뗀다. */
+  var FN = { owner: '주인', tenant: '임차인', office: '관리실' }, shots = {}, scanN = 0, scanned = {};
+  function noteBk(c) { return c.id && c.id.indexOf('c:') === 0 ? c.id : bkey(c.dong, c.jibun); }
+  function hoNow() { var h = $('ho').value.trim(); return (/^\d+$/.test(h) ? h + '호' : h) || (cur && cur.ho) || ''; }
+  function noteAt(c, ho, make) {
+    var k = noteBk(c) + '|' + (ho || ''), N = st.notes || (st.notes = {});
+    return N[k] || (make ? (N[k] = { bid: c.id && c.id.indexOf('c:') === 0 ? c.id : '', name: c.name, dong: c.dong, jibun: c.jibun, ho: ho || '', memo: '', tel: {} }) : { memo: '', tel: {} });
+  }
+  function telAt(c, ho, f, make) { return noteAt(c, f === 'office' ? '' : ho, make); }
+  function digits(t) { return String(t || '').replace(/\D/g, ''); }
+  function pretty(t) { var d = digits(t); return /^0\d{8,11}$/.test(d) && window.TELSCAN ? TELSCAN.fmt(d) : String(t || '').trim(); }
+  function setTel(c, ho, f, tel, why) {
+    var n = telAt(c, ho, f, true);
+    if (tel) n.tel[f] = { t: tel, ts: Date.now() }; else delete n.tel[f];
+    if (tel && why) { n.tel[f].g = 1; n.tel[f].why = why; }
+    persist();
+  }
+  function renderNote(keep) {
+    $('note').classList.toggle('hide', !cur); if (!cur) return;
+    var ho = hoNow(), n = noteAt(cur, ho);
+    $('n-where').textContent = '적는 곳: ' + cur.name + ' ' + (ho || '건물 전체 (호실을 적으면 그 호실 것이 됩니다)');
+    if (keep !== 'memo') $('memo').value = n.memo || '';
+    Object.keys(FN).forEach(function (f) {
+      var x = telAt(cur, ho, f).tel[f], up = ho && f !== 'office' ? noteAt(cur, '').tel[f] : null, i = $('n-' + f);
+      if (keep !== f) i.value = x ? x.t : '';
+      i.placeholder = up ? '건물 전체: ' + up.t : '010-0000-0000';
+      i.classList.toggle('gu', !!(x && x.g));
+      var ok = x && digits(x.t).length >= 8;
+      $('c-' + f).classList.toggle('hide', !ok); if (ok) $('c-' + f).href = 'tel:' + digits(x.t);
+      $('g-' + f).innerHTML = x && x.g ? '<span>추정 · ' + esc(x.why) + '</span><button type="button" data-ok="' + f + '">맞음</button><button type="button" data-no="' + f + '">지우기</button>' : '';
+    });
+    renderCand();
+  }
+  function renderCand() {
+    var ho = hoNow(), n = noteAt(cur, ho), L = n.cand || [], main = L.filter(function (c) { return c.kind !== 'x' && c.kind !== 'b'; }), rest = L.filter(function (c) { return c.kind === 'x' || c.kind === 'b'; });
+    function row(c) {
+      var at = Object.keys(FN).filter(function (f) { var x = telAt(cur, ho, f).tel[f]; return x && digits(x.t) === digits(c.tel); });
+      return '<div class="cand">' + (shots[c.tel] ? '<img alt="사진에서 번호가 적힌 자리" src="' + shots[c.tel] + '">' : '') + '<b>' + esc(c.tel) + '</b>' +
+        '<small>' + (at.length ? esc(at.map(function (f) { return FN[f]; }).join(', ')) + ' 번호 칸과 같음 · ' : c.kind === 'b' ? '부동산으로 보임 · ' : '') + esc(c.why) + (c.sure < 2 ? ' · 숫자를 사진과 견줘 보세요' : '') + '</small>' +
+        '<div class="chips">' + Object.keys(FN).map(function (f) { return '<button type="button" data-t="' + esc(c.tel) + '" data-f="' + f + '" aria-pressed="' + (at.indexOf(f) >= 0) + '">' + FN[f] + '</button>'; }).join('') + '<button type="button" data-t="' + esc(c.tel) + '" data-f="">목록에서 빼기</button></div></div>';
+    }
+    $('n-cand').innerHTML = (main.length ? '<p class="msg">사진에서 찾은 번호입니다. 칸이 다르면 맞는 이름을 눌러 옮기세요.</p>' + main.map(row).join('') : '') +
+      (rest.length ? '<details><summary class="msg">설비업체·부동산으로 보이는 번호 ' + rest.length + '개</summary>' + rest.map(row).join('') + '</details>' : '');
+  }
+  function noteInput(e) {
+    if (!cur) return;
+    var f = e.target.dataset.f;
+    if (f) { setTel(cur, hoNow(), f, e.target.value.trim()); renderNote(f); }
+    else { noteAt(cur, hoNow(), true).memo = e.target.value; persist(); }
+  }
+  function noteClick(e) {
+    var b = e.target.closest('button'); if (!b || !cur) return;
+    var ho = hoNow(), f = b.dataset.f, t = b.dataset.t, d = b.dataset;
+    if (d.ok) { var x = telAt(cur, ho, d.ok).tel[d.ok]; if (x) { delete x.g; delete x.why; } persist(); }
+    else if (d.no) setTel(cur, ho, d.no, '');
+    else if (t) {
+      var n = noteAt(cur, ho, true);
+      /* 사진에서 온 번호는 한 칸에만 둔다: 다른 칸에 추정으로 들어가 있으면 옮긴다. */
+      Object.keys(FN).forEach(function (k) { var x = telAt(cur, ho, k).tel[k]; if (x && digits(x.t) === digits(t) && (k !== f && (x.g || !f))) setTel(cur, ho, k, ''); });
+      if (f) {
+        var old = telAt(cur, ho, f).tel[f];
+        if (old && !old.g && digits(old.t) !== digits(t) && d.sure !== '1') { d.sure = '1'; b.textContent = old.t + '를 바꿀까요? 한 번 더'; return; }
+        setTel(cur, ho, f, t); toast(FN[f] + ' 번호에 넣었습니다.');
+      } else n.cand = (n.cand || []).filter(function (c) { return c.tel !== t; });
+      persist();
+    } else return;
+    renderNote();
+  }
+  /* 사진 한 장에서 찾은 번호를 그 사진의 호실에 붙인다. 이미 적힌 칸은 절대 덮어쓰지 않는다. */
+  function match(c, found) {
+    var n = noteAt(c, c.ho, true), put = [], same = [];
+    n.cand = n.cand || [];
+    found.forEach(function (r) {
+      shots[r.tel] = r.pic;
+      var at = Object.keys(FN).filter(function (f) { var x = telAt(c, c.ho, f).tel[f]; return x && digits(x.t) === digits(r.tel); });
+      if (at.length) same.push(FN[at[0]]);
+      n.cand = n.cand.filter(function (x) { return x.tel !== r.tel; });
+      n.cand.push({ tel: r.tel, kind: r.kind, why: r.why, sure: r.sure });
+    });
+    n.cand = n.cand.slice(-20);
+    Object.keys(FN).forEach(function (f) {
+      if (telAt(c, c.ho, f).tel[f] || f === 'tenant' && c.ho === '건물 공용') return;
+      var best = found.filter(function (r) { return r.kind === f; }).sort(function (a, b) { return /소장/.test(b.why) - /소장/.test(a.why) || b.sure - a.sure; })[0];
+      if (best) { setTel(c, c.ho, f, best.tel, best.why); put.push(FN[f]); }
+    });
+    persist();
+    return { put: put, same: same };
+  }
+  function scan(c, items) {   /* items: [{id, blob}] */
+    if (!window.TELSCAN || !items.length) return;
+    var all = 0, put = [], same = [], bad = 0, left = items.length;
+    scanN += items.length; say();
+    function say() { if (scanN) $('n-msg').textContent = '사진에서 전화번호를 찾는 중입니다. 남은 사진 ' + scanN + '장 (한 장에 십여 초에서 1분쯤 걸리고, 그동안 다른 칸을 적으셔도 됩니다)'; }
+    items.forEach(function (it) {
+      scanned[it.id] = 1;
+      TELSCAN.read(it.blob).then(function (r) { all += r.length; var m = match(c, r); put = put.concat(m.put); same = same.concat(m.same); }, function () { bad++; delete scanned[it.id]; }).then(function () {
+        scanN--; say();
+        if (cur && noteBk(cur) === noteBk(c)) { var a = document.activeElement; renderNote(a && a.id === 'memo' ? 'memo' : a && a.dataset ? a.dataset.f : ''); }
+        if (--left || scanN) return;
+        $('n-msg').textContent = c.name + ' ' + c.ho + ': ' + (all ? '번호 ' + all + '개를 찾았습니다.' + (put.length ? ' ' + put.join(', ') + ' 칸에 추정으로 넣었습니다. 맞으면 「맞음」을 눌러 주세요.' : '') + (same.length ? ' ' + same.join(', ') + ' 번호와 같은 번호가 있습니다.' : '') : '사진에서 전화번호를 찾지 못했습니다. 번호가 크게 나오게 가까이서 찍으면 더 잘 읽습니다.') + (bad ? ' 읽지 못한 사진 ' + bad + '장이 있습니다. 인터넷이 되는 곳에서 다시 눌러 주세요.' : '');
+      });
+    });
+  }
+  function scanSaved() {
+    if (!cur) return;
+    var ho = hoNow(), L = PH.filter(function (p) { return p.bid === cur.id && (!ho || p.ho === ho) && !scanned[p.id]; }), by = {};
+    if (!L.length) { $('n-msg').textContent = '새로 찾아볼 사진이 없습니다. 먼저 사진을 찍거나 앨범에서 골라 주세요.'; return; }
+    dbOpen(function (d) {
+      var s = d.transaction('ph').objectStore('ph'), n = 0;
+      L.forEach(function (p) { var q = s.get(p.id); q.onsuccess = function () {
+        if (q.result) (by[p.ho] = by[p.ho] || []).push({ id: p.id, blob: q.result.blob });
+        if (++n === L.length) Object.keys(by).forEach(function (h) { scan({ id: L[0].bid, name: L[0].name, dong: L[0].dong, jibun: L[0].jibun, ho: h }, by[h]); });
+      }; });
+    });
+  }
+
   function copyKey() {
     var k = mapKey(); if (!k) return;
     try { if (navigator.clipboard) navigator.clipboard.writeText(k).then(function () { toast('「' + k + '」 복사했습니다.'); }, function () {}); } catch (e) {}
   }
   function renderNow() {
-    renderMap();
+    renderMap(); renderNote();
     if (!cur) { $('now').classList.add('hide'); renderPh(); return; }
     $('nowundo').classList.toggle('hide', !lastMark()); $('nowundo').dataset.sure = ''; $('nowundo').textContent = '시작 취소';
     $('now').classList.remove('hide');
@@ -314,12 +433,12 @@
   function num(id) { var v = $(id).value.trim(); return v === '' ? null : Number(v); }
   function clearForm() {
     pick = { status: '', tags: {}, src: '' }; editId = null;
-    ['f-dep', 'f-rent', 'f-prem', 'f-mng', 'memo'].forEach(function (i) { $(i).value = ''; });
+    ['f-dep', 'f-rent', 'f-prem', 'f-mng'].forEach(function (i) { $(i).value = ''; });
     $('save2').textContent = '저장'; renderChips();
   }
   function save() {
     if (!cur) { toast('먼저 건물을 골라 주세요.'); show('pick'); return; }
-    if (!cur.ho) { if (!startMark($('ho').value)) return; }
+    if (!cur.ho || hoNow() !== cur.ho) { if (!startMark($('ho').value)) return; }
     var hasCond = ['f-dep', 'f-rent', 'f-prem', 'f-mng'].some(function (i) { return $(i).value.trim() !== ''; });
     if (!pick.status) { toast('상태를 하나 골라 주세요.'); return; }
     if (hasCond && !pick.src) { toast('금액을 어디서 들었는지 골라 주세요.'); return; }
@@ -328,7 +447,7 @@
     else r.edited = Date.now();
     r.status = pick.status; r.tags = Object.keys(pick.tags); r.src = pick.src;
     r.dep = num('f-dep'); r.rent = num('f-rent'); r.prem = num('f-prem'); r.mng = num('f-mng');
-    r.memo = $('memo').value.trim();
+    r.memo = $('memo').value.trim(); noteAt(cur, cur.ho, true).memo = r.memo;
     if (!persist()) return;
     var left = miss(hoG(r, visits()));
     toast(left.length ? '저장했습니다. 남은 필요정보: ' + left.join(', ') : '저장했습니다. 필요정보를 다 모았습니다.');
@@ -372,7 +491,9 @@
     editId = id; pick = { status: r.status || '', tags: {}, src: r.src || '' };
     (r.tags || []).forEach(function (t) { pick.tags[t] = 1; });
     $('ho').value = r.ho; $('f-dep').value = r.dep == null ? '' : r.dep; $('f-rent').value = r.rent == null ? '' : r.rent;
-    $('f-prem').value = r.prem == null ? '' : r.prem; $('f-mng').value = r.mng == null ? '' : r.mng; $('memo').value = r.memo || '';
+    $('f-prem').value = r.prem == null ? '' : r.prem; $('f-mng').value = r.mng == null ? '' : r.mng;
+    /* 호실에 적어 둔 메모와 옛 기록의 메모가 다르면 둘 다 남긴다. */
+    var nt = noteAt(cur, r.ho, true), om = r.memo || ''; if (om && (nt.memo || '').indexOf(om) < 0) { nt.memo = nt.memo ? om + '\n' + nt.memo : om; }
     $('save2').textContent = '고친 내용 저장'; renderChips(); renderNow(); show('rec');
   }
   function del(id) {
@@ -385,6 +506,7 @@
   /* ---------- 보내기 ---------- */
   function payload() {
     return { app: 'imjang', v: 2, exportedAt: new Date().toISOString(), marks: st.marks, records: st.recs, newBuildings: st.custom,
+      notes: Object.keys(st.notes || {}).map(function (k) { return st.notes[k]; }).filter(function (n) { return n.memo; }).map(function (n) { return { name: n.name, dong: n.dong, jibun: n.jibun, ho: n.ho, memo: n.memo }; }),   /* 번호는 넣지 않는다 */
       photos: PH.map(function (p) { return { file: p.fn, ts: p.ts, bid: p.bid, name: p.name, dong: p.dong, jibun: p.jibun, ho: p.ho, sent: p.sent || 0 }; }) };
   }
   function asText() {
@@ -449,15 +571,15 @@
   function addPhotos(files) {
     files = Array.prototype.slice.call(files || []); if (!files.length) return;
     if (!cur) { toast('먼저 건물을 골라 주세요.'); show('pick'); return; }
-    if (!cur.ho) { if (!startMark($('ho').value)) return; }
-    var base = PH.filter(function (p) { return p.bid === cur.id && p.ho === cur.ho; }).length, done = 0, c = { id: cur.id, name: cur.name, dong: cur.dong, jibun: cur.jibun, ho: cur.ho };
+    if (!cur.ho || hoNow() !== cur.ho) { if (!startMark($('ho').value)) return; }
+    var base = PH.filter(function (p) { return p.bid === cur.id && p.ho === cur.ho; }).length, done = 0, got_ = [], c = { id: cur.id, name: cur.name, dong: cur.dong, jibun: cur.jibun, ho: cur.ho };
     dbOpen(function (d) {
       files.forEach(function (f, i) {
         /* 원본 그대로 담는다. 웹 화면 카메라로 찍은 사진은 갤러리에 남지 않을 수 있어서 줄이면 원본이 사라진다. */
         (function (cb) { cb(f); })(function (b) {
           var ts = Date.now(), p = { id: uid(), ts: ts, bid: c.id, name: c.name, dong: c.dong, jibun: c.jibun, ho: c.ho, fn: phName(c, ts, base + i + 1), sent: 0, blob: b };
-          var t = d.transaction('ph', 'readwrite'); t.objectStore('ph').put(p);
-          t.oncomplete = function () { if (++done === files.length) { toast('사진 ' + done + '장을 담았습니다.'); phLoad(); } };
+          var t = d.transaction('ph', 'readwrite'); t.objectStore('ph').put(p); got_.push({ id: p.id, blob: b });
+          t.oncomplete = function () { if (++done === files.length) { toast('사진 ' + done + '장을 담았습니다.'); phLoad(); scan(c, got_); } };
           t.onerror = function () { toast('사진을 저장하지 못했습니다. 휴대폰 저장 공간을 확인해 주세요.'); };
         });
       });
@@ -575,6 +697,9 @@
     $('nowundo').onclick = function () { var m = lastMark(); if (m) delMark(m.id, $('nowundo')); };
     $('camok').onclick = toggleCam;
     $('gomap').onclick = copyKey;
+    $('note').oninput = noteInput; $('note').onclick = noteClick; $('n-scan').onclick = scanSaved;
+    $('note').addEventListener('change', function (e) { var f = e.target.dataset.f; if (f && cur && e.target.value.trim()) { setTel(cur, hoNow(), f, pretty(e.target.value)); renderNote(); } });
+    $('ho').oninput = function () { renderNote(); };
     $('share').onclick = sharePhotos; $('copy').onclick = copy;
     $('cam').onchange = $('alb').onchange = function (e) { addPhotos(e.target.files); e.target.value = ''; };
 
