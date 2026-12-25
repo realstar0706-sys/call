@@ -24,7 +24,7 @@
     ['조건', function (m) { return m.dep != null && m.rent != null; }],
     ['들은 곳', function (m) { return !!m.src; }],
     ['메모', function (m) { return !!m.memo; }],
-    ['사진', function (m) { return !!m.photo; }]
+    ['사진', function (m) { return !!(m.photo || m.cam); }]
   ];
   var cat = '';         // 분류 단추: '' 전체, r 월세, s 매매, y 예비, v 임장함, n 임장 전
   var hasCat = false;
@@ -63,7 +63,7 @@
     $('oldfile').classList.toggle('hide', hasCat);
     $('imp').classList.add('hide');
     $('impinfo').textContent = '건물 ' + B.length + '곳 (' + (d.v || '') + ' 기준)';
-    renderList();
+    renderList(); renderMap(); renderHos();
   }
   function allB() { return B.concat(st.custom.map(function (c) { return { dong: c.dong || '새 건물', la: c.la, lo: c.lo, name: c.name, jibun: c.jibun || '', use: '직접 등록', fl: '', custom: c.id }; })); }
   function bkey(dong, jibun) { return String(dong || '').split(' ').pop() + '|' + String(jibun || '').replace(/\s+/g, ''); }
@@ -128,7 +128,7 @@
     var top = arr.slice(0, q || cat ? 40 : 15);
     $('blist').innerHTML = top.map(function (b) {
       return '<li><button type="button" data-i="' + esc(b.custom ? 'c:' + b.custom : 'b:' + b.i) + '"><span><b>' + esc(bname(b)) + '</b><small>' +
-        esc(b.dong + ' ' + b.jibun) + (b.fl ? ' · ' + esc(b.fl) + '층' : '') + (b.use ? ' · ' + esc(b.use) : '') + '</small>' + tags(b, V) + '</span>' +
+        esc(b.dong + ' ' + b.jibun) + (b.fl ? ' · 지상 ' + esc(b.fl) + '층 건물' : '') + (b.use ? ' · ' + esc(b.use) : '') + '</small>' + tags(b, V) + '</span>' +
         (me && b.d < 9e8 ? '<i>' + dtxt(b.d) + '</i>' : '') + '</button></li>';
     }).join('') || (q ? '<li><p class="msg">찾는 건물이 없습니다. 아래에서 새로 등록할 수 있습니다.</p></li>' : '');
     drawPins(null, V);
@@ -216,8 +216,34 @@
   }
 
   /* ---------- 지금 고른 곳 ---------- */
+  /* 매물지도(사장님 계정으로만 열림). 원장에 있는 호실이면 그 카드로, 아니면 목록으로 연다.
+     카드 열쇠는 매물지도와 같은 '동지번|호수 숫자'이고, 주소 끝 글자는 매물지도의 cid()와 같은 셈이다. */
+  var MAP = 'https://claude.ai/artifact/LGGKYtzaeBvjC3UXgannqu';
+  function cid(t) {
+    var a = 0x811c9dc5, b = 0x9e3779b9;
+    for (var i = 0; i < t.length; i++) { var c = t.charCodeAt(i); a = Math.imul(a ^ c, 0x01000193); b = Math.imul(b ^ c, 0x85ebca6b); }
+    return ('0000000' + (a >>> 0).toString(16)).slice(-8) + ('0000000' + (b >>> 0).toString(16)).slice(-8);
+  }
+  function dig(t) { return String(t || '').replace(/\D/g, ''); }
+  function mapKey() {   /* 매물지도 검색에 붙여 넣을 말. 건물 이름은 두 화면이 달라서 동과 지번으로 찾는다. */
+    if (!cur) return '';
+    return cur.dong === '새 건물' ? (cur.jibun || cur.name) : String(cur.dong || '').split(' ').pop() + String(cur.jibun || '').replace(/\s+/g, '');
+  }
+  function renderMap() {
+    var k = mapKey(), b = cur ? findB(cur.id) : null, ho = cur ? dig(cur.ho) : '';
+    var hit = !!(ho && b && (b.hos || []).some(function (h) { return dig(h[0]) === ho; }));
+    $('gomap').href = MAP + (hit ? '#c-' + cid(k + '|' + ho) : '');
+    $('gomap').textContent = hit ? '매물지도에서 ' + cur.ho + ' 보기' : '매물지도에서 이 건물 보기';
+    $('gomsg').textContent = k ? '누르면 「' + k + '」를 복사합니다. 카드가 바로 안 뜨면 매물지도 검색 칸에 붙여 넣으세요.' : '';
+  }
+  function copyKey() {
+    var k = mapKey(); if (!k) return;
+    try { if (navigator.clipboard) navigator.clipboard.writeText(k).then(function () { toast('「' + k + '」 복사했습니다.'); }, function () {}); } catch (e) {}
+  }
   function renderNow() {
+    renderMap();
     if (!cur) { $('now').classList.add('hide'); renderPh(); return; }
+    $('nowundo').classList.toggle('hide', !lastMark()); $('nowundo').dataset.sure = ''; $('nowundo').textContent = '시작 취소';
     $('now').classList.remove('hide');
     $('nowname').textContent = cur.name + (cur.ho ? ' ' + cur.ho : '');
     /* 카카오맵 도보 길찾기(출발은 카카오맵이 현재 위치로 잡는다): 좌표가 있으면 그 자리로, 없으면 주소 검색으로 연다. */
@@ -225,7 +251,7 @@
     $('kmap').href = kb && kb.la != null ? 'https://map.kakao.com/link/by/walk/' + encodeURIComponent(kn) + ',' + kb.la + ',' + kb.lo
       : 'https://map.kakao.com/link/search/' + encodeURIComponent(((cur.dong === '새 건물' ? '' : cur.dong + ' ') + (cur.jibun || cur.name)).trim());
     renderPh();
-    $('nowsince').textContent = cur.ho ? hm(cur.since) + '부터 찍은 사진이 여기로 정리됩니다' : '호실을 정해 주세요';
+    $('nowsince').textContent = cur.ho ? hm(cur.since) + '부터 찍은 사진이 이 호실 것입니다' : '호실을 정해 주세요';
   }
   function startMark(ho) {
     if (!cur) { toast('먼저 건물을 골라 주세요.'); show('pick'); return false; }
@@ -237,6 +263,33 @@
     persist(); renderNow(); renderHos(); renderPh();
     toast(cur.name + ' ' + ho + ' 시작');
     return true;
+  }
+
+  /* 시작 기록: 지금 호실의 마지막 시작, 취소, 평소 카메라로 찍었다는 표시 */
+  function lastMark() {
+    if (!cur || !cur.ho) return null;
+    for (var i = st.marks.length - 1; i >= 0; i--) { var m = st.marks[i]; if (m.bid === cur.id && m.ho === cur.ho) return m; }
+    return null;
+  }
+  function hasPh(m) { return PH.some(function (p) { return p.bid === m.bid && p.ho === m.ho && p.ts >= m.ts; }); }
+  function delMark(id, b) {
+    var m = st.marks.filter(function (x) { return x.id === id; })[0]; if (!m) return;
+    if (b && b.dataset.sure !== '1') {
+      var old = b.textContent; b.dataset.sure = '1'; b.textContent = hasPh(m) ? '담은 사진은 남습니다. 한 번 더 누르면 지웁니다' : '한 번 더 누르면 지웁니다';
+      setTimeout(function () { if (b.isConnected && b.dataset.sure === '1') { b.dataset.sure = ''; b.textContent = old; } }, 3000);
+      return;
+    }
+    if (b) b.dataset.sure = '';
+    var here = lastMark();
+    st.marks = st.marks.filter(function (x) { return x.id !== id; });
+    if (here && here.id === id) { cur.ho = ''; $('ho').value = ''; }
+    persist(); renderNow(); renderHos(); renderRecs(); renderList();
+    toast(m.name + ' ' + m.ho + ' 시작을 지웠습니다.');
+  }
+  function toggleCam() {
+    var m = lastMark(); if (!m) { toast('먼저 호실을 시작해 주세요.'); return; }
+    if (m.cam) delete m.cam; else m.cam = 1;
+    persist(); renderPh(); renderHos(); renderRecs(); renderList();
   }
 
   /* ---------- 기록 ---------- */
@@ -295,6 +348,11 @@
         (r.memo ? '<p>' + esc(r.memo) + '</p>' : '') + needLine(hoG(r, V)) +
         '<div class="row"><button type="button" data-e="' + esc(r.id) + '">고치기</button><button type="button" data-d="' + esc(r.id) + '">지우기</button></div></div>';
     }).join('') || '<p class="msg" style="margin:0">아직 기록이 없습니다.</p>';
+    $('marks').innerHTML = st.marks.slice().sort(function (a, b) { return b.ts - a.ts; }).slice(0, 60).map(function (m) {
+      return '<div class="rec"><b>' + esc(m.name + ' ' + m.ho) + '</b><p>' + esc(ymd(m.ts) + ' ' + hm(m.ts) + ' 시작') + (m.cam ? ' · 평소 카메라로 찍음' : '') + '</p>' +
+        '<div class="row"><button type="button" data-m="' + esc(m.id) + '">지우기</button></div></div>';
+    }).join('') || '<p class="msg" style="margin:0">아직 시작한 호실이 없습니다.</p>';
+    $('mh').textContent = '호실 시작 ' + st.marks.length + '건';
     var n = st.recs.filter(function (r) { return r.ts > (st.sentAt || 0) || (r.edited || 0) > (st.sentAt || 0); }).length;
     $('sent').textContent = st.sentAt ? '마지막으로 보낸 때: ' + ymd(st.sentAt) + ' ' + hm(st.sentAt) + ' · 그 뒤 새 기록 ' + n + '건' : '';
   }
@@ -403,6 +461,9 @@
     var el = $('phmsg'); if (!el) return;
     var n = cur && cur.ho ? PH.filter(function (p) { return p.bid === cur.id && p.ho === cur.ho; }).length : 0;
     el.textContent = cur && cur.ho ? (n ? '이 호실 사진 ' + n + '장을 담았습니다.' : '아직 담은 사진이 없습니다.') : '호실을 시작하면 사진이 그 호실에 묶입니다.';
+    var lm = lastMark();
+    $('camok').classList.toggle('hide', !lm); $('camok').setAttribute('aria-pressed', lm && lm.cam ? 'true' : 'false');
+    $('camok').textContent = lm && lm.cam ? '✓ 평소 카메라로 찍었음' : '평소 카메라로 찍었음';
     var left = PH.filter(function (p) { return !p.sent; }).length;
     $('phsent').textContent = '사진 ' + PH.length + '장 · 아직 안 보낸 사진 ' + left + '장 (사진은 한 번에 5장씩 나갑니다)';
 
@@ -504,6 +565,10 @@
     $('mark').onclick = function () { startMark($('ho').value); };
     $('save').onclick = $('save2').onclick = save;
     $('recs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.e) edit(b.dataset.e); else if (b.dataset.d) del(b.dataset.d); };
+    $('marks').onclick = function (e) { var b = e.target.closest('button'); if (b && b.dataset.m) delMark(b.dataset.m, b); };
+    $('nowundo').onclick = function () { var m = lastMark(); if (m) delMark(m.id, $('nowundo')); };
+    $('camok').onclick = toggleCam;
+    $('gomap').onclick = copyKey;
     $('share').onclick = sharePhotos; $('copy').onclick = copy;
     $('cam').onchange = $('alb').onchange = function (e) { addPhotos(e.target.files); e.target.value = ''; };
 
