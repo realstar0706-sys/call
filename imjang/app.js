@@ -245,7 +245,7 @@
   }
   /* ---------- 메모와 번호 ---------- */
   /* 메모·주인·임차인 번호는 호실마다, 관리실 번호는 건물마다 하나. 적는 대로 이 휴대폰 안(localStorage)에 저장한다.
-     번호는 기록 파일(payload)에 넣지 않는다. 사진에서 찾은 번호는 g(추정)로 표시하고 사장님이 확인하면 뗀다. */
+     번호는 보내기 기록 파일(payload)에 함께 넣는다(12-26 사장님 결정). 「글로 복사」에는 넣지 않는다. 사진에서 찾은 번호는 g(추정)로 표시하고 사장님이 확인하면 뗀다. */
   var FN = { owner: '주인', tenant: '임차인', office: '관리실' }, shots = {}, scanN = 0, scanned = {};
   function noteBk(c) { return c.id && c.id.indexOf('c:') === 0 ? c.id : bkey(c.dong, c.jibun); }
   function hoNow() { var h = $('ho').value.trim(); return (/^\d+$/.test(h) ? h + '호' : h) || (cur && cur.ho) || ''; }
@@ -504,9 +504,15 @@
   }
 
   /* ---------- 보내기 ---------- */
+  /* 메모와 번호. guess가 1이면 사진에서 읽은 뒤 아직 「맞음」을 누르지 않은 추정 번호다. */
+  function noteOut() {
+    return Object.keys(st.notes || {}).map(function (k) { return st.notes[k]; }).filter(function (n) { return n.memo || Object.keys(n.tel || {}).length; }).map(function (n) {
+      var tel = {}; Object.keys(n.tel || {}).forEach(function (f) { var x = n.tel[f]; tel[f] = { no: x.t, guess: x.g ? 1 : 0, why: x.why || '', ts: x.ts }; });
+      return { name: n.name, dong: n.dong, jibun: n.jibun, ho: n.ho, memo: n.memo, tel: tel };
+    });
+  }
   function payload() {
-    return { app: 'imjang', v: 2, exportedAt: new Date().toISOString(), marks: st.marks, records: st.recs, newBuildings: st.custom,
-      notes: Object.keys(st.notes || {}).map(function (k) { return st.notes[k]; }).filter(function (n) { return n.memo; }).map(function (n) { return { name: n.name, dong: n.dong, jibun: n.jibun, ho: n.ho, memo: n.memo }; }),   /* 번호는 넣지 않는다 */
+    return { app: 'imjang', v: 2, exportedAt: new Date().toISOString(), marks: st.marks, records: st.recs, newBuildings: st.custom, notes: noteOut(),
       photos: PH.map(function (p) { return { file: p.fn, ts: p.ts, bid: p.bid, name: p.name, dong: p.dong, jibun: p.jibun, ho: p.ho, sent: p.sent || 0 }; }) };
   }
   function asText() {
@@ -516,7 +522,7 @@
   }
   function markSent() { st.sentAt = Date.now(); persist(); renderRecs(); }
   function share() {
-    if (!st.recs.length && !st.marks.length) { toast('보낼 기록이 없습니다.'); return; }
+    if (!st.recs.length && !st.marks.length && !noteOut().length) { toast('보낼 기록이 없습니다.'); return; }
     /* 안드로이드 크롬은 .json 파일 공유를 받아 주지 않아 글 파일(.txt)로 보낸다. 내용은 그대로 JSON이다. */
     var name = '임장기록_' + ymd(Date.now()).replace(/-/g, '') + '_' + hm(Date.now()).replace(':', '') + '.txt';
     var blob = new Blob([JSON.stringify(payload(), null, 1)], { type: 'text/plain' });
@@ -598,7 +604,7 @@
   }
   function sharePhotos() {
     var todo = PH.filter(function (p) { return !p.sent; }).slice(0, 5);
-    var hasRec = st.recs.length || st.marks.length;
+    var hasRec = st.recs.length || st.marks.length || noteOut().length;
     if (!todo.length && !hasRec) { toast('보낼 기록이나 사진이 없습니다.'); return; }
     /* 기록 파일(글)과 사진을 한 번에 보낸다. 기록 파일은 매번 전체를 새로 만들어 함께 넣는다. */
     var recFile = null;
