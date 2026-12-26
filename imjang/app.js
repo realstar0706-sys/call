@@ -256,10 +256,11 @@
   function telAt(c, ho, f, make) { return noteAt(c, f === 'office' ? '' : ho, make); }
   function digits(t) { return String(t || '').replace(/\D/g, ''); }
   function pretty(t) { var d = digits(t); return /^0\d{8,11}$/.test(d) && window.TELSCAN ? TELSCAN.fmt(d) : String(t || '').trim(); }
-  function setTel(c, ho, f, tel, why) {
+  function setTel(c, ho, f, tel, why, ph) {
     var n = telAt(c, ho, f, true);
     if (tel) n.tel[f] = { t: tel, ts: Date.now() }; else delete n.tel[f];
     if (tel && why) { n.tel[f].g = 1; n.tel[f].why = why; }
+    if (tel && ph) n.tel[f].ph = ph;   /* 어느 사진에서 왔나. 직접 적은 번호에는 없다. */
     persist();
   }
   function renderNote(keep) {
@@ -298,7 +299,7 @@
   function noteClick(e) {
     var b = e.target.closest('button'); if (!b || !cur) return;
     var ho = hoNow(), f = b.dataset.f, t = b.dataset.t, d = b.dataset;
-    if (d.ok) { var x = telAt(cur, ho, d.ok).tel[d.ok]; if (x) { delete x.g; delete x.why; } persist(); }
+    if (d.ok) { var x = telAt(cur, ho, d.ok).tel[d.ok]; if (x) { delete x.g; x.ok = Date.now(); } persist(); }
     else if (d.no) setTel(cur, ho, d.no, '');
     else if (t) {
       var n = noteAt(cur, ho, true);
@@ -307,14 +308,23 @@
       if (f) {
         var old = telAt(cur, ho, f).tel[f];
         if (old && !old.g && digits(old.t) !== digits(t) && d.sure !== '1') { d.sure = '1'; b.textContent = old.t + '를 바꿀까요? 한 번 더'; return; }
-        setTel(cur, ho, f, t); toast(FN[f] + ' 번호에 넣었습니다.');
+        var cd = (n.cand || []).filter(function (c) { return c.tel === t; })[0];
+        setTel(cur, ho, f, t, '', cd && cd.ph || { ts: Date.now(), ho: ho, est: 1 }); telAt(cur, ho, f).tel[f].ok = Date.now(); toast(FN[f] + ' 번호에 넣었습니다.');
       } else n.cand = (n.cand || []).filter(function (c) { return c.tel !== t; });
       persist();
     } else return;
     renderNote();
   }
+  /* 찍은 때: 사진 안에 적힌 촬영 시각(EXIF)을 쓰고, 없으면 앱에 담은 때를 쓴다. */
+  function shotTime(blob, ts) {
+    return blob.slice(0, 65536).arrayBuffer().then(function (b) {
+      var a = new Uint8Array(b), t = ''; for (var i = 0; i < a.length; i++) t += String.fromCharCode(a[i]);
+      var m = /(20\d\d):(\d\d):(\d\d) (\d\d):(\d\d):(\d\d)/.exec(t), d = m ? new Date(+m[1], m[2] - 1, +m[3], +m[4], +m[5], +m[6]).getTime() : 0;
+      return d && d <= Date.now() + 864e5 ? d : ts;
+    }).catch(function () { return ts; });
+  }
   /* 사진 한 장에서 찾은 번호를 그 사진의 호실에 붙인다. 이미 적힌 칸은 절대 덮어쓰지 않는다. */
-  function match(c, found) {
+  function match(c, found, ph) {
     var n = noteAt(c, c.ho, true), put = [], same = [];
     n.cand = n.cand || [];
     found.forEach(function (r) {
@@ -322,13 +332,13 @@
       var at = Object.keys(FN).filter(function (f) { var x = telAt(c, c.ho, f).tel[f]; return x && digits(x.t) === digits(r.tel); });
       if (at.length) same.push(FN[at[0]]);
       n.cand = n.cand.filter(function (x) { return x.tel !== r.tel; });
-      n.cand.push({ tel: r.tel, kind: r.kind, why: r.why, sure: r.sure });
+      n.cand.push({ tel: r.tel, kind: r.kind, why: r.why, sure: r.sure, ph: ph });
     });
     n.cand = n.cand.slice(-20);
     Object.keys(FN).forEach(function (f) {
       if (telAt(c, c.ho, f).tel[f] || f === 'tenant' && c.ho === '건물 공용') return;
       var best = found.filter(function (r) { return r.kind === f; }).sort(function (a, b) { return /소장/.test(b.why) - /소장/.test(a.why) || b.sure - a.sure; })[0];
-      if (best) { setTel(c, c.ho, f, best.tel, best.why); put.push(FN[f]); }
+      if (best) { setTel(c, c.ho, f, best.tel, best.why, ph); put.push(FN[f]); }
     });
     persist();
     return { put: put, same: same };
@@ -340,7 +350,7 @@
     function say() { if (scanN) $('n-msg').textContent = '사진에서 전화번호를 찾는 중입니다. 남은 사진 ' + scanN + '장 (한 장에 십여 초에서 1분쯤 걸리고, 그동안 다른 칸을 적으셔도 됩니다)'; }
     items.forEach(function (it) {
       scanned[it.id] = 1;
-      TELSCAN.read(it.blob).then(function (r) { all += r.length; var m = match(c, r); put = put.concat(m.put); same = same.concat(m.same); }, function () { bad++; delete scanned[it.id]; }).then(function () {
+      TELSCAN.read(it.blob).then(function (r) { all += r.length; return shotTime(it.blob, it.ts).then(function (t) { return match(c, r, { ts: t, ho: c.ho, fn: it.fn || '' }); }); }).then(function (m) { put = put.concat(m.put); same = same.concat(m.same); }, function () { bad++; delete scanned[it.id]; }).then(function () {
         scanN--; say();
         if (cur && noteBk(cur) === noteBk(c)) { var a = document.activeElement; renderNote(a && a.id === 'memo' ? 'memo' : a && a.dataset ? a.dataset.f : ''); }
         if (--left || scanN) return;
@@ -355,7 +365,7 @@
     dbOpen(function (d) {
       var s = d.transaction('ph').objectStore('ph'), n = 0;
       L.forEach(function (p) { var q = s.get(p.id); q.onsuccess = function () {
-        if (q.result) (by[p.ho] = by[p.ho] || []).push({ id: p.id, blob: q.result.blob });
+        if (q.result) (by[p.ho] = by[p.ho] || []).push({ id: p.id, blob: q.result.blob, ts: p.ts, fn: p.fn });
         if (++n === L.length) Object.keys(by).forEach(function (h) { scan({ id: L[0].bid, name: L[0].name, dong: L[0].dong, jibun: L[0].jibun, ho: h }, by[h]); });
       }; });
     });
@@ -504,10 +514,17 @@
   }
 
   /* ---------- 보내기 ---------- */
-  /* 메모와 번호. guess가 1이면 사진에서 읽은 뒤 아직 「맞음」을 누르지 않은 추정 번호다. */
+  /* 메모와 번호. guess가 1이면 사진에서 읽은 뒤 아직 「맞음」을 누르지 않은 추정 번호, ok가 1이면 사진에서 와서 사장님이 확인한 번호,
+     photo가 비어 있으면 직접 적은 번호다. 번호는 모두 출처와 함께 매물원장에
+     새 줄로 옮기고, guess가 1이면 「추정」이라고 적는다(12-26 사장님 결정). */
   function noteOut() {
     return Object.keys(st.notes || {}).map(function (k) { return st.notes[k]; }).filter(function (n) { return n.memo || Object.keys(n.tel || {}).length; }).map(function (n) {
-      var tel = {}; Object.keys(n.tel || {}).forEach(function (f) { var x = n.tel[f]; tel[f] = { no: x.t, guess: x.g ? 1 : 0, why: x.why || '', ts: x.ts }; });
+      var tel = {}; Object.keys(n.tel || {}).forEach(function (f) { var x = n.tel[f]; 
+        /* 12-26 밤 판까지는 「맞음」을 누르면 사진 표시가 지워졌다. 사진에서 찾은 목록에 같은 번호가 있으면 사진에서 온 것으로 본다. */
+        var c = !x.ph && !x.g ? Object.keys(st.notes).map(function (k) { return st.notes[k]; }).filter(function (m) { return m.dong === n.dong && m.jibun === n.jibun && (f === 'office' || m.ho === n.ho) && (m.cand || []).some(function (c) { return digits(c.tel) === digits(x.t); }); })[0] : null;
+        var ph = x.ph || (c ? { ts: x.ts, ho: c.ho, est: 1 } : null);
+        tel[f] = { no: x.t, guess: x.g ? 1 : 0, ok: x.g || !ph ? 0 : 1, why: x.why || '', ts: x.ts, photo: ph };
+      });
       return { name: n.name, dong: n.dong, jibun: n.jibun, ho: n.ho, memo: n.memo, tel: tel };
     });
   }
@@ -584,7 +601,7 @@
         /* 원본 그대로 담는다. 웹 화면 카메라로 찍은 사진은 갤러리에 남지 않을 수 있어서 줄이면 원본이 사라진다. */
         (function (cb) { cb(f); })(function (b) {
           var ts = Date.now(), p = { id: uid(), ts: ts, bid: c.id, name: c.name, dong: c.dong, jibun: c.jibun, ho: c.ho, fn: phName(c, ts, base + i + 1), sent: 0, blob: b };
-          var t = d.transaction('ph', 'readwrite'); t.objectStore('ph').put(p); got_.push({ id: p.id, blob: b });
+          var t = d.transaction('ph', 'readwrite'); t.objectStore('ph').put(p); got_.push({ id: p.id, blob: b, ts: ts, fn: p.fn });
           t.oncomplete = function () { if (++done === files.length) { toast('사진 ' + done + '장을 담았습니다.'); phLoad(); scan(c, got_); } };
           t.onerror = function () { toast('사진을 저장하지 못했습니다. 휴대폰 저장 공간을 확인해 주세요.'); };
         });
