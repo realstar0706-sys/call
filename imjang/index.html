@@ -22,9 +22,15 @@ button{cursor:pointer;-webkit-tap-highlight-color:transparent}
 header{background:var(--g);color:#fff;padding:12px 16px;display:flex;align-items:center;gap:10px;position:sticky;top:0;z-index:1000}
 header b{font-size:18px}
 header span{margin-left:auto;font-size:13px;opacity:.85;text-align:right}
-.now{background:var(--aul);border-bottom:1px solid #e6dcc3;padding:10px 16px;font-size:15px;display:flex;gap:10px;align-items:center}
-.now b{font-size:16px}
-.now .nb{margin-left:auto;display:flex;flex-wrap:wrap;justify-content:flex-end;gap:6px}.now button{flex:none;border:1px solid #cdbb91;background:#fff;border-radius:10px;padding:6px 12px;min-height:40px}
+.now{background:var(--aul);border-bottom:1px solid #e6dcc3;padding:8px 16px;font-size:14px;position:sticky;top:51px;z-index:999}
+.now.on{background:#e3f1ea;border-color:#b9d8c9}
+.now small{display:block;font-size:13px;color:var(--sub)}
+.now .nb{display:flex;flex-wrap:wrap;gap:8px;margin-top:6px}.now button{border:1px solid #cdbb91;background:#fff;border-radius:10px;padding:6px 14px;min-height:44px;font-weight:600}
+.now #nowname{display:block;border:0;background:none;padding:0;min-height:28px;font-size:17px;font-weight:700;text-align:left}.now.on #nowname::before{content:"● ";color:#c0392b}
+.now.on .nb button{border-color:#9cc4b2}
+.btn.o.on{background:var(--g);color:#fff}
+.hos{max-height:244px;overflow-y:auto}
+.mked input{border:1.5px solid var(--ln);border-radius:12px;padding:11px 12px;min-height:48px;width:100%;background:#fff}
 main{max-width:720px;margin:auto}
 section{background:#fff;margin:12px;border:1px solid var(--ln);border-radius:16px;padding:14px}
 h2{font-size:17px;margin:0 0 10px}
@@ -88,7 +94,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 </head>
 <body>
 <header><b>임장 기록</b><span id="hdr"></span></header>
-<div class="now hide" id="now"><div>지금 <b id="nowname"></b><br><small id="nowsince"></small></div><span class="nb"><button type="button" id="nowundo" class="hide">시작 취소</button><button type="button" id="nowclear">바꾸기</button></span></div>
+<div class="now hide" id="now"><button type="button" id="nowname"></button><small id="nowsince"></small><span class="nb"><button type="button" id="nowcommon">건물 공용</button><button type="button" id="nowundo" class="hide">시작 취소</button><button type="button" id="nowend" class="hide">임장 끝</button></span></div>
 
 <main>
 <!-- 1. 건물 고르기 -->
@@ -114,9 +120,17 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 <!-- 2. 호실과 기록 -->
 <div id="v-rec" class="hide">
 <section>
-  <h2>2. 호실</h2>
-  <div class="row"><input type="text" id="ho" inputmode="numeric" placeholder="예: 402" autocomplete="off"><button type="button" class="btn o s" id="common">건물 공용</button></div>
+  <h2>2. 호실 고르기</h2>
+  <div class="row"><input type="text" id="ho" placeholder="예: 402 또는 201,202" autocomplete="off"><button type="button" class="btn o s" id="common">건물 공용</button></div>
+  <div class="row" style="margin-top:10px"><button type="button" class="btn" id="mark" style="flex:1">이 호실로 시작</button><a class="btn o" id="kmap" target="_blank" rel="noopener" style="flex:none;text-decoration:none">도보 길찾기</a></div>
   <div class="chips hos" id="hos" style="margin-top:10px"></div>
+  <p class="msg" id="hosmsg"></p>
+  <div id="tgbox" class="tgbox hide"></div>
+  <p class="msg">시작한 뒤에는 휴대폰 카메라로 자유롭게 찍으세요. 찍은 시각을 보고 PC가 이 자리로 정리합니다. 적는 것은 나중에 하셔도 됩니다.</p>
+  <div class="row" style="margin:10px 0 0"><label class="btn o s" style="text-align:center;flex:1;margin:0">수첩으로 찍기<input type="file" id="cam" accept="image/*" capture="environment" hidden></label><label class="btn o s" style="text-align:center;flex:1;margin:0">앨범에서 담기<input type="file" id="alb" accept="image/*" multiple hidden></label></div>
+  <p class="msg" id="phmsg" style="margin:6px 0 0"></p>
+  <button type="button" class="btn o w s hide" id="camok" aria-pressed="false" style="margin:8px 0 0">평소 카메라로 찍었음</button>
+  <div style="height:10px"></div>
   <a class="btn o w" id="gomap" target="_blank" rel="noopener" style="text-decoration:none;margin-top:10px">매물지도에서 이 건물 보기</a>
   <p class="msg" id="gomsg" style="margin:6px 0 0"></p>
   <div class="note" id="note">
@@ -131,16 +145,10 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
     <p class="msg" id="n-msg" role="status">사진을 찍거나 앨범에서 고르면 사진 속 전화번호를 읽어 맞는 칸에 넣습니다. 사진은 이 휴대폰 안에서만 읽습니다.</p>
     <div id="n-cand"></div>
   </div>
-  <div id="tgbox" class="tgbox hide"></div>
-  <p class="msg" id="hosmsg"></p>
-  <p class="msg">호실을 시작하면 그 시각부터 찍은 사진이 이 호실 것이 됩니다. 기록 파일을 보내면 PC가 그 시각을 보고 정리합니다.</p>
-  <div class="row" style="margin-top:10px"><button type="button" class="btn" id="mark" style="flex:1">이 호실로 시작</button><a class="btn o" id="kmap" target="_blank" rel="noopener" style="flex:none;text-decoration:none">도보 길찾기</a></div>
-  <div class="row" style="margin-top:10px"><label class="btn" style="text-align:center;flex:1">사진 찍기<input type="file" id="cam" accept="image/*" capture="environment" hidden></label><label class="btn o" style="text-align:center;flex:1">앨범<input type="file" id="alb" accept="image/*" multiple hidden></label><button type="button" class="btn" id="save" style="flex:1">저장</button></div>
-  <p class="msg" id="phmsg" style="margin:6px 0 0"></p>
-  <button type="button" class="btn o w hide" id="camok" aria-pressed="false" style="margin-top:8px">평소 카메라로 찍었음</button>
+  <button type="button" class="btn w" id="save">저장</button>
 </section>
 <section>
-  <h2>3. 기록</h2>
+  <h2>3. 기록 (나중에 적어도 됩니다)</h2>
   <label>상태</label><div class="chips" id="c-status"></div>
   <label>눈으로 본 것 (여러 개 가능)</label><div class="chips" id="c-tags"></div>
   <label>조건 (아는 것만, 단위 만 원)</label>
@@ -151,7 +159,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
     <div><label for="f-mng">관리비</label><input type="number" id="f-mng" inputmode="numeric"></div>
   </div>
   <label>들은 곳</label><div class="chips" id="c-src"></div>
-  <p class="msg">메모는 위의 메모 칸에 적은 것이 함께 저장됩니다.</p>
+  <p class="msg">다 채우지 않아도 저장됩니다. 저장을 안 누르고 다른 자리로 옮겨도 적은 것은 그 자리에 남습니다.</p>
   <button type="button" class="btn w" id="save2" style="margin-top:12px">저장</button>
 </section>
 </div>
@@ -163,17 +171,22 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <div id="recs"></div>
 </section>
 <section>
-  <h2 id="mh">호실 시작</h2>
-  <p class="msg" style="margin-top:0">잘못 누른 시작은 여기서 지웁니다.</p>
+  <h2 id="mh">사진 자리</h2>
+  <p class="msg" style="margin-top:0">이 시각대로 사진이 나뉩니다. 늦게 눌렀거나 빠뜨린 곳은 보내기 전에 여기서 고쳐 주세요.</p>
   <div id="marks"></div>
 </section>
 <section>
   <h2>PC로 보내기</h2>
-  <p class="msg" style="margin-top:0">아직 자동 전송 전 단계입니다. 아래 단추로 기록 파일을 보내 주세요.</p>
+  <p class="msg" style="margin-top:0">기록 파일이 PC에 들어가야 사진이 호실별로 정리됩니다.</p>
   <div class="row" style="margin-top:10px"><button type="button" class="btn" id="share">기록과 사진 보내기</button><button type="button" class="btn o" id="copy">글로 복사</button></div>
   <p class="msg" id="phsent" style="margin:14px 0 6px"></p>
 
   <p class="msg" id="sent"></p>
+  <div id="dirbox" class="hide" style="border-top:1px solid var(--ln);margin-top:14px;padding-top:12px">
+    <p class="msg" style="margin:0">휴대폰 사진이 PC로 넘어가는 폴더를 한 번 정해 두면, 「임장 끝」을 누를 때 기록 파일이 그 폴더에 저장됩니다. 파일에는 메모와 전화번호도 들어 있습니다.</p>
+    <p class="msg" id="dirmsg"></p>
+    <div class="row" style="margin-top:8px"><button type="button" class="btn o s" id="dirset">PC로 바로 저장할 폴더 정하기</button><button type="button" class="btn o s hide" id="diroff">그만 쓰기</button></div>
+  </div>
 </section>
 <section>
   <h2>건물 목록</h2>
@@ -191,7 +204,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 </nav>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="telscan.js?v=18"></script>
-<script src="app.js?v=18"></script>
+<script src="telscan.js?v=19"></script>
+<script src="app.js?v=19"></script>
 </body>
 </html>
