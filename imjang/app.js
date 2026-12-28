@@ -245,12 +245,42 @@
     var fl = /^\s*\d{3,4}(?!\d)/.test(ho || '') ? Math.floor(parseInt(ho, 10) / 100) : 0;
     return '#b-' + cid((m[1] + m[2]).replace(/\s/g, '')) + (fl ? '-' + fl : '');
   }
+  /* 지번이 없는 건물(직접 등록 따위)은 매물지도가 가려낼 수 없다. 저장된 위치에서 200m 안의 지번 있는 건물을 가까운 순으로 찾는다. */
+  function nearB(b) {
+    if (!b || b.la == null) return [];
+    var had = {};
+    return B.map(function (x) { return { b: x, k: String(x.dong || '').split(' ').pop() + String(x.jibun || '').replace(/\s+/g, ''), d: x.la == null ? 9e9 : dist(b.la, b.lo, x.la, x.lo) }; })
+      .filter(function (x) { return x.d <= 200 && bldHash(x.k, ''); }).sort(function (x, y) { return x.d - y.d; })
+      .filter(function (x) { if (had[x.k]) return false; had[x.k] = 1; return true; }).slice(0, 4);
+  }
+  /* 위치 없이 직접 등록한 건물: 지금 그 자리에서 찍는 중이면 위치를 한 번 받아 채운다. */
+  var locTried = {};
+  function fillLoc(b) {
+    var a = active();
+    if (!b || !b.custom || b.la != null || !a || a.bid !== cur.id || locTried[cur.id] || !navigator.geolocation) return;
+    locTried[cur.id] = 1;
+    navigator.geolocation.getCurrentPosition(function (p) {
+      var now = active();
+      if (!now || now.bid !== 'c:' + b.custom || p.coords.accuracy > 150) return;   /* 그새 다른 건물로 옮겼거나 오차가 크면 두지 않는다. */
+      st.custom.forEach(function (c) { if (c.id === b.custom && c.la == null) { c.la = p.coords.latitude; c.lo = p.coords.longitude; } });
+      persist(); renderMap();
+    }, function () {}, { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 });
+  }
+  var goKey = '';
   function renderMap() {
     var k = mapKey(), b = cur ? findB(cur.id) : null, ho = cur ? dig(cur.ho) : '';
-    var hit = !!(ho && b && (b.hos || []).some(function (h) { return dig(h[0]) === ho; }));
-    $('gomap').href = MAP + (hit ? '#c-' + cid(k + '|' + ho) : bldHash(k, cur ? cur.ho : ''));
-    $('gomap').textContent = hit ? '매물지도에서 ' + cur.ho + ' 보기' : '매물지도에서 이 건물 보기';
-    $('gomsg').textContent = k ? '누르면 「' + k + '」를 복사합니다. 매물지도가 열리면 이 건물 카드가 바로 나옵니다. 안 나오면 검색 칸에 붙여 넣으세요.' : '';
+    var hit = !!(ho && b && (b.hos || []).some(function (h) { return dig(h[0]) === ho; })), bh = bldHash(k, cur ? cur.ho : '');
+    var near = hit || bh ? [] : nearB(b), n = near[0];
+    goKey = n ? n.k : k;
+    $('gomap').href = MAP + (hit ? '#c-' + cid(k + '|' + ho) : n ? bldHash(n.k, '') : bh);
+    $('gomap').textContent = hit ? '매물지도에서 ' + cur.ho + ' 보기' : n ? '매물지도에서 가장 가까운 건물 보기' : '매물지도에서 이 건물 보기';
+    $('gomsg').textContent = !k ? '' : hit || bh ? '누르면 「' + k + '」를 복사합니다. 매물지도가 열리면 이 건물 카드가 바로 나옵니다. 안 나오면 검색 칸에 붙여 넣으세요.'
+      : n ? '이 건물은 지번이 없어서 저장된 위치에서 가까운 건물로 엽니다: ' + bname(n.b) + ' (' + n.k + ', ' + dtxt(n.d) + '). 다른 건물이면 아래에서 고르세요.'
+      : '이 건물은 지번이 없고 가까운 건물도 찾지 못해 매물지도 첫 화면으로 열립니다. 검색 칸에 동과 지번을 넣어 주세요.';
+    $('gonear').innerHTML = near.slice(1).map(function (x) {
+      return '<a class="btn o w" target="_blank" rel="noopener" style="text-decoration:none;margin-top:8px" href="' + MAP + bldHash(x.k, '') + '">' + esc(bname(x.b)) + ' · ' + esc(x.k) + ' · ' + dtxt(x.d) + '</a>';
+    }).join('');
+    if (!hit && !bh) fillLoc(b);
   }
   /* ---------- 메모와 번호 ---------- */
   /* 메모·주인·임차인 번호는 호실마다, 관리실 번호는 건물마다 하나. 적는 대로 이 휴대폰 안(localStorage)에 저장한다.
@@ -391,7 +421,7 @@
   }
 
   function copyKey() {
-    var k = mapKey(); if (!k) return;
+    var k = goKey; if (!k) return;
     try { if (navigator.clipboard) navigator.clipboard.writeText(k).then(function () { toast('「' + k + '」 복사했습니다.'); }, function () {}); } catch (e) {}
   }
   /* 지금 찍고 있는 자리 = 마지막 시작. 「임장 끝」을 눌렀거나 3시간이 지났으면 없다. */
