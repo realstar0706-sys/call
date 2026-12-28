@@ -66,7 +66,24 @@
     $('impinfo').textContent = '건물 ' + B.length + '곳 (' + (d.v || '') + ' 기준)';
     renderList(); renderMap(); renderHos();
   }
-  function allB() { return B.concat(st.custom.map(function (c) { return { dong: c.dong || '새 건물', la: c.la, lo: c.lo, name: c.name, jibun: c.jibun || '', use: '직접 등록', fl: '', custom: c.id }; })); }
+  /* 탕정 지웰 단지 상가의 동별 자리(12-28 사장님 요청). 한 지번에 여러 동이 있어 지번으로는 나뉘지 않으므로, 직접 등록한 건물처럼 저마다 고정된 id로 가른다.
+     id는 기록과 사진에 남으니 바꾸지 말 것. 3단지(F~J)와 1단지는 건물 윤곽, 2단지(A~E)는 배치도를 겹쳐 잡은 자리라 몇 m 어긋날 수 있다.
+     모두 다른 부동산이 광고한 적이 있는 동이라 임장필요로 시작한다(ad). */
+  var DONG = [
+    ['1A', '탕정지웰 1단지 단지내상가 A동', '1385', 36.785535, 127.081805], ['1B', '탕정지웰 1단지 단지내상가 B동', '1385', 36.786107, 127.083488],
+    ['A', '탕정지웰시티몰 2단지 A동', '1386', 36.785074, 127.084778], ['B', '탕정지웰시티몰 2단지 B동', '1386', 36.786272, 127.084188],
+    ['C', '탕정지웰시티몰 2단지 C동', '1386', 36.786787, 127.085407], ['D', '탕정지웰시티몰 2단지 D동', '1386', 36.786353, 127.085938],
+    ['E', '탕정지웰시티몰 2단지 E동', '1386', 36.785622, 127.086277], ['F', '탕정지웰시티몰 3단지 F동', '1387', 36.785872, 127.086896],
+    ['G', '탕정지웰시티몰 3단지 G동', '1387', 36.786596, 127.086416], ['H', '탕정지웰시티몰 3단지 H동', '1387', 36.78715, 127.086326],
+    ['I', '탕정지웰시티몰 3단지 I동', '1387', 36.787396, 127.087026], ['J', '탕정지웰시티몰 3단지 J동', '1387', 36.787819, 127.08822]
+  ].map(function (x) { return { dong: '탕정면 매곡리', la: x[3], lo: x[4], name: x[1], jibun: x[2], use: '단지 상가', fl: '', custom: 'jiwel-' + x[0], lab: x[0], ad: 1, alias: '지월단지내상가지웰시티몰' }; });
+  /* 건물 목록에 뭉뚱그려 들어 있던 지웰 상가 점(지번 없음). 동별 핀과 겹치므로, 이미 기록을 남긴 것이 아니면 감춘다. */
+  function oldDong(b) {
+    if (b.jibun || !/^지웰(시티몰)?$/.test(b.dong) || b.la == null || dist(b.la, b.lo, 36.7864, 127.0853) > 600) return false;
+    var id = 'b:' + b.i, has = function (x) { return x.bid === id; };
+    return !((cur && cur.id === id) || st.marks.some(has) || st.recs.some(has) || PH.some(has) || Object.keys(st.notes || {}).some(function (k) { return st.notes[k].dong === b.dong && !st.notes[k].jibun; }));
+  }
+  function allB() { return B.filter(function (b) { return !oldDong(b); }).concat(DONG, st.custom.map(function (c) { return { dong: c.dong || '새 건물', la: c.la, lo: c.lo, name: c.name, jibun: c.jibun || '', use: '직접 등록', fl: '', custom: c.id }; })); }
   function bkey(dong, jibun) { return String(dong || '').split(' ').pop() + '|' + String(jibun || '').replace(/\s+/g, ''); }
   /* 임장 기록이 있는 건물과 호실. 열쇠는 동|지번. */
   function visits() {
@@ -100,7 +117,7 @@
   function stage(b, V) {
     if (b.vt > 0 && b.vn >= b.vt) return 'd';
     if (b.vn > 0 || vOf(b, V)) return 'p';
-    if (b.on || b.vt > 0 || b.y > 0) return 'n';
+    if (b.on || b.vt > 0 || b.y > 0 || b.ad) return 'n';
     return 'x';
   }
   function inCat(b, V) {
@@ -118,7 +135,7 @@
   function renderList() {
     var q = $('q').value.trim().replace(/\s+/g, '').toLowerCase();
     var arr = allB();
-    if (q) arr = arr.filter(function (b) { return (b.name + b.dong + b.jibun).replace(/\s+/g, '').toLowerCase().indexOf(q) >= 0; });
+    if (q) arr = arr.filter(function (b) { return (b.name + b.dong + b.jibun + (b.alias || '')).replace(/\s+/g, '').toLowerCase().indexOf(q) >= 0; });
     var base = arr, pinAll = arr;
     if (me) { arr.forEach(function (b) { b.d = (b.la != null) ? dist(me.la, me.lo, b.la, b.lo) : 9e9; }); arr.sort(function (a, b) { return a.d - b.d; }); }
     else if (!q && !cat) arr = [];
@@ -160,14 +177,14 @@
     arr = pinSrc.filter(function (b) { return b.la != null && bd.contains([b.la, b.lo]); });
     if (arr.length > 300) {
       var rank = { p: 0, d: 1, n: 2, x: 3 };
-      arr = arr.map(function (b) { return [rank[stage(b, V)] * 10 - ((b.r || b.s) ? 5 : 0), b]; }).sort(function (a, b) { return a[0] - b[0]; }).slice(0, 300).map(function (x) { return x[1]; });
+      arr = arr.map(function (b) { return [b.lab ? -1 : rank[stage(b, V)] * 10 - ((b.r || b.s) ? 5 : 0), b]; }).sort(function (a, b) { return a[0] - b[0]; }).slice(0, 300).map(function (x) { return x[1]; });
     }
     layer.clearLayers();
     arr.forEach(function (b) {
       if (b.la == null) return;
       var sg = stage(b, V), cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
-      var html = '<div class="pin ' + cls + (b.t ? ' tg' : '') + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + (sg === 'd' ? '✓' : (n || '')) + '</div>';
-      L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : sg === 'n' ? ' (임장필요)' : ' (무임장)'), zIndexOffset: b.t ? 500 : sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
+      var html = '<div class="pin ' + (b.lab ? 'dg' : cls) + (b.t ? ' tg' : '') + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + (b.lab || (sg === 'd' ? '✓' : (n || ''))) + '</div>';
+      L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : sg === 'n' ? ' (임장필요)' : ' (무임장)'), zIndexOffset: b.t ? 500 : b.lab ? 400 : sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
         .addTo(layer).on('click', function () { choose(b); });
     });
   }
