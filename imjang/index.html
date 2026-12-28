@@ -94,7 +94,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 </head>
 <body>
 <header><b>임장 기록</b><span id="hdr"></span></header>
-<div class="now hide" id="now"><button type="button" id="nowname"></button><small id="nowsince"></small><span class="nb"><button type="button" id="nowcommon">건물 공용</button><button type="button" id="nowundo" class="hide">시작 취소</button><button type="button" id="nowend" class="hide">임장 끝</button></span></div>
+<div class="now hide" id="now"><button type="button" id="nowname"></button><small id="nowsince"></small><span class="nb"><button type="button" id="nowhere">여기서 찍기</button><button type="button" id="nowcommon">건물 공용</button><button type="button" id="nowundo" class="hide">시작 취소</button><button type="button" id="nowend" class="hide">임장 끝</button></span></div>
 
 <main>
 <!-- 1. 건물 고르기 -->
@@ -105,6 +105,8 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <label class="btn w" for="bfile" style="margin-top:10px;color:#fff">건물 목록 파일 고르기</label>
 </section>
 <section>
+  <button type="button" class="btn w" id="here">여기서 찍기</button>
+  <p class="msg" style="margin:6px 0 16px">건물 앞에서 한 번 누르고 평소 카메라로 찍으세요. 가장 가까운 건물로 바로 시작합니다.</p>
   <h2>1. 건물 고르기</h2>
   <div class="row"><button type="button" class="btn" id="loc">내 위치</button><input type="search" id="q" placeholder="건물 이름이나 지번" autocomplete="off"></div>
   <p class="msg" id="locmsg">내 위치를 누르면 가까운 건물부터 보여 드립니다.</p>
@@ -119,6 +121,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 
 <!-- 2. 호실과 기록 -->
 <div id="v-rec" class="hide">
+<section id="herebox" class="hide"></section>
 <section>
   <h2>2. 호실 고르기</h2>
   <div class="row"><input type="text" id="ho" placeholder="예: 402 또는 201,202" autocomplete="off"><button type="button" class="btn o s" id="common">건물 공용</button></div>
@@ -205,7 +208,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 </nav>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="telscan.js?v=20"></script>
-<script src="app.js?v=20"></script>
+<script src="telscan.js?v=21"></script>
+<script src="app.js?v=21"></script>
 </body>
 </html>

@@ -257,7 +257,7 @@
   var locTried = {};
   function fillLoc(b) {
     var a = active();
-    if (!b || !b.custom || b.la != null || !a || a.bid !== cur.id || locTried[cur.id] || !navigator.geolocation) return;
+    if (!b || !b.custom || isSpot(cur.id) || b.la != null || !a || a.bid !== cur.id || locTried[cur.id] || !navigator.geolocation) return;
     locTried[cur.id] = 1;
     navigator.geolocation.getCurrentPosition(function (p) {
       var now = active();
@@ -430,7 +430,7 @@
   function goMark(m) { cur = { id: m.bid, name: m.name, dong: m.dong, jibun: m.jibun, ho: m.ho, since: m.ts }; $('ho').value = m.ho === COMMON ? '' : m.ho; }
   function here(m) { return !!(m && cur && m.bid === cur.id && m.ho === hoNow()); }
   function renderNow() {
-    renderMap(); renderNote();
+    renderMap(); renderNote(); renderHere();
     var a = active();
     $('now').classList.toggle('on', !!a);
     $('now').classList.toggle('hide', !a && !cur);
@@ -463,6 +463,83 @@
     persist(); renderNow(); renderHos(); renderRecs(); autoSave();
     toast(cur.name + ' ' + ho + ' 시작. 이제 휴대폰 카메라로 찍으세요.');
     return true;
+  }
+  /* ---------- 여기서 찍기 ----------
+     누른 때를 먼저 적어 둔다(위치를 기다리는 사이 카메라로 넘어가도 사진이 앞 건물로 가지 않게). 그동안은 임시 자리(spot)이고,
+     위치가 오면 가장 가까운 건물로 바꾼다. 위치가 없거나 오차가 크면 임시 자리로 두고 사장님이 고른다. */
+  var hereBusy = false;
+  function isSpot(bid) { return st.custom.some(function (c) { return c.spot && 'c:' + c.id === bid; }); }
+  function bidOf(b) { return b.custom ? 'c:' + b.custom : 'b:' + b.i; }
+  function hereMarks() { var h = st.here; return h ? st.marks.filter(function (m) { return !m.end && m.bid === h.bid && m.ts >= h.ts; }) : []; }
+  /* 지금 찍는 자리가 이 단추로 시작한 곳이고, 아직 사진이나 글을 담지 않았을 때만 건물을 바꾼다(담은 것이 따로 떨어지지 않게). */
+  function hereLive() { var a = active(), h = st.here; return !!(a && h && a.bid === h.bid && a.ts >= h.ts); }
+  function hereFree() {
+    var h = st.here; if (!hereLive()) return false;
+    if (draft && draft.dirty && draft.at.id === h.bid) return false;
+    if (PH.some(function (p) { return p.bid === h.bid && p.ts >= h.ts; }) || st.recs.some(function (x) { return x.bid === h.bid && x.ts >= h.ts; })) return false;
+    return !Object.keys(st.notes || {}).some(function (k) {
+      var n = st.notes[k]; if (n.bid !== h.bid) return false;
+      return (n.mts || 0) >= h.ts || Object.keys(n.tel || {}).some(function (f) { return Math.max(n.tel[f].ts || 0, n.tel[f].ok || 0) >= h.ts; });
+    });
+  }
+  function hereClean() {   /* 시작을 취소해 아무 데서도 쓰지 않는 임시 자리를 치운다. */
+    st.custom = st.custom.filter(function (c) {
+      var id = 'c:' + c.id, has = function (x) { return x.bid === id; };
+      return !c.spot || (cur && cur.id === id) || st.marks.some(has) || st.recs.some(has) || PH.some(has) || Object.keys(st.notes || {}).some(function (k) { return has(st.notes[k]); });
+    });
+  }
+  function hereNear(p) {
+    return allB().filter(function (b) { return b.la != null && !isSpot(bidOf(b)); }).map(function (b) { return { b: b, d: dist(p.la, p.lo, b.la, b.lo) }; })
+      .filter(function (x) { return x.d <= 150; }).sort(function (x, y) { return x.d - y.d; }).slice(0, 6);
+  }
+  function hereMove(b) {
+    var h = st.here, id = bidOf(b), L = hereMarks(); if (!L.length || id === h.bid) return;
+    L.forEach(function (m) { m.bid = id; m.name = bname(b); m.dong = b.dong; m.jibun = b.jibun; m.edited = Date.now(); });
+    h.bid = id;
+    /* 이미 이 건물을 건물 공용으로 찍던 중이면 시작이 겹치니 앞의 것을 그대로 쓴다. */
+    var a = active(), before = st.marks.filter(function (m) { return m.ts < h.ts; }).reduce(function (x, m) { return !x || m.ts >= x.ts ? m : x; }, null);
+    if (L.length === 1 && before && !before.end && before.bid === id && before.ho === L[0].ho && h.ts - before.ts < CAP) { st.marks = st.marks.filter(function (m) { return m !== L[0]; }); h.ts = before.ts; a = active(); }
+    if (a) goMark(a);
+    hereClean();
+  }
+  function hereDone() { hereBusy = false; persist(); renderNow(); renderHos(); renderRecs(); renderList(); autoSave(); }
+  function hereStart() {
+    if (hereBusy) return;
+    commit(); hereClean();
+    var now = Date.now(), a = active(), c = { id: uid(), name: '위치만 찍은 곳 ' + hm(now).replace(':', ''), dong: '', jibun: '', la: null, lo: null, ts: now, spot: 1 }, bid = 'c:' + c.id;
+    if (a && now - a.ts < 3000 && !a.cam && !hasPh(a)) st.marks = st.marks.filter(function (m) { return m !== a; });
+    var mk = { id: uid(), ts: now, bid: bid, name: c.name, dong: '새 건물', jibun: '', ho: COMMON, la: null, lo: null, acc: null };
+    st.custom.push(c); st.marks.push(mk); st.here = { bid: bid, ts: now, acc: null, st: 'wait' };
+    goMark(mk); hereBusy = true; persist(); renderNow(); renderHos(); show('rec');
+    toast('시각을 적었습니다. 이제 카메라로 찍으셔도 됩니다.');
+    var mine = function () { return st.here && st.here.ts === now; };
+    var fail = function () { if (!mine()) { hereBusy = false; return; } st.here.st = 'fail'; hereDone(); };
+    if (!navigator.geolocation) { fail(); return; }
+    navigator.geolocation.getCurrentPosition(function (p) {
+      if (!mine()) { hereBusy = false; return; }
+      /* 카메라에 다녀온 뒤 늦게 온 위치는 다음 건물 것일 수 있어 쓰지 않는다. */
+      if (Date.now() - now > 60000) { fail(); return; }
+      var q = { la: p.coords.latitude, lo: p.coords.longitude, acc: Math.round(p.coords.accuracy) };
+      me = { la: q.la, lo: q.lo, acc: q.acc, ts: Date.now() };
+      c.la = q.la; c.lo = q.lo;
+      hereMarks().forEach(function (m) { m.la = q.la; m.lo = q.lo; m.acc = q.acc; });
+      var h = st.here, L = hereNear(q); h.la = q.la; h.lo = q.lo; h.acc = q.acc; h.st = !L.length ? 'none' : q.acc > 100 ? 'rough' : 'ok';
+      if (h.st === 'ok') { if (hereFree()) hereMove(L[0].b); else h.st = 'rough'; }
+      hereDone();
+    }, fail, { enableHighAccuracy: true, timeout: 20000, maximumAge: 10000 });
+  }
+  function renderHere() {
+    var h = st.here, box = $('herebox'), on = hereLive(); box.classList.toggle('hide', !on); if (!on) return;
+    var wait = h.st === 'wait' && hereBusy, L = h.la != null ? hereNear(h) : [], free = hereFree(), a = active(), rest = L.filter(function (x) { return bidOf(x.b) !== h.bid; }), spot = isSpot(h.bid);
+    var acc = h.acc != null ? ' (위치 오차 약 ' + h.acc + 'm)' : '';
+    var t = wait ? '위치를 찾는 중입니다. 기다리지 말고 찍으셔도 됩니다.'
+      : !spot ? '가까운 건물 「' + a.name + '」로 시작했습니다' + acc + '.' + (free && rest.length ? ' 다른 건물이면 아래에서 고르세요.' : '')
+      : rest.length && free ? '어느 건물인지 확실하지 않습니다' + acc + '. 아래에서 고르세요.'
+      : h.la != null ? '시각과 위치를 적어 두었습니다' + acc + '. 건물은 나중에 정해도 됩니다. 간판이나 건물 이름을 한 장 찍어 주세요.'
+      : '위치를 찾지 못해 시각만 적었습니다. 간판이나 건물 이름을 한 장 찍어 주세요. 위치 권한이 꺼져 있으면 주소창 왼쪽 단추에서 켤 수 있습니다.';
+    box.innerHTML = '<p class="msg" style="margin:0" role="status">' + esc(t) + '</p>' + (free && !wait ? '<ul class="list">' + rest.slice(0, 4).map(function (x) {
+      return '<li><button type="button" data-i="' + esc(bidOf(x.b)) + '"><span><b>' + esc(bname(x.b)) + '</b><small>' + esc((x.b.dong + ' ' + x.b.jibun).trim()) + '</small></span><i>' + dtxt(x.d) + '</i></button></li>';
+    }).join('') + '</ul>' : '') + '<p class="msg" style="margin:8px 0 0">호실에 들어가면 문의 호수 표시를 첫 장으로 찍어 주세요.</p>';
   }
   function endTour() {
     commit();
@@ -861,6 +938,8 @@
     $('nowname').onclick = function () { var a = active(); if (a && !here(a)) { commit(); goMark(a); persist(); renderNow(); renderHos(); } show('rec'); };
     $('nowcommon').onclick = function () { var a = active(); if (a) { commit(); goMark(a); } startMark(COMMON); show('rec'); };
     $('nowend').onclick = endTour;
+    $('here').onclick = $('nowhere').onclick = hereStart;
+    $('herebox').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var x = findB(b.dataset.i); if (!x || !hereFree()) { renderHere(); return; } hereMove(x); st.here.st = 'ok'; hereDone(); toast(bname(x) + '로 바꿨습니다.'); };
     $('common').onclick = function () { startMark(COMMON); };
     $('mark').onclick = function () { startMark(hoNow()); };
     $('save').onclick = $('save2').onclick = save;
