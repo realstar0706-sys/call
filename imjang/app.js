@@ -244,22 +244,33 @@
     renderPark();
   }
   /* ---------- 내 위치 ---------- */
-  function locate() {
+  /* 수첩을 열거나 한참 뒤 다시 돌아오면 단추 없이도 내 위치를 찾는다(auto).
+     저절로 찾을 때는 사장님이 그새 지도를 움직였거나 검색 중이면 지도를 옮기지 않는다. */
+  var locSeq = 0, locTs = 0, mapTouched = false;
+  function locate(auto) {
+    auto = auto === true;
     if (!navigator.geolocation) { $('locmsg').textContent = '이 브라우저는 위치를 지원하지 않습니다. 이름으로 찾아 주세요.'; return; }
+    var seq = ++locSeq; locTs = Date.now(); mapTouched = false;
     $('locmsg').textContent = '위치를 찾는 중입니다…'; $('locmsg').className = 'msg';
     navigator.geolocation.getCurrentPosition(function (p) {
-      me = { la: p.coords.latitude, lo: p.coords.longitude, acc: Math.round(p.coords.accuracy), ts: Date.now() };
+      if (seq !== locSeq) return;   /* 나중에 다시 찾기 시작했으면 앞의 답은 버린다. */
+      me = { la: p.coords.latitude, lo: p.coords.longitude, acc: Math.round(p.coords.accuracy), ts: Date.now(), auto: auto };
       $('locmsg').textContent = '내 위치를 잡았습니다 (오차 약 ' + me.acc + 'm). 가까운 순서입니다.';
       if (map) {
         if (!meMarker) meMarker = L.marker([me.la, me.lo], { icon: L.divIcon({ className: '', iconSize: [18, 18], html: '<div class="me"></div>' }), zIndexOffset: 1000, title: '내 위치' }).addTo(map);
         else meMarker.setLatLng([me.la, me.lo]);
-        map.setView([me.la, me.lo], 17);
+        if (!auto || !(mapTouched || $('q').value.trim())) map.setView([me.la, me.lo], 17);
       }
       renderList();
     }, function (e) {
+      if (seq !== locSeq) return;
       $('locmsg').className = 'msg warn';
-      $('locmsg').textContent = e.code === 1 ? '위치 권한이 꺼져 있습니다. 주소창 왼쪽 자물쇠에서 위치를 허용해 주세요.' : '위치를 찾지 못했습니다. 다시 누르거나 이름으로 찾아 주세요.';
+      $('locmsg').textContent = e.code === 1 ? '위치 권한이 꺼져 있습니다. 주소창 왼쪽 자물쇠에서 위치를 허용해 주세요.' : '위치를 찾지 못했습니다. 「내 위치」를 다시 누르거나 이름으로 찾아 주세요.';
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 });
+  }
+  /* 화면을 끄지 않고 다른 앱에 다녀온 경우: 건물 화면이 보이고 1분이 지났을 때만 다시 찾는다. */
+  function relocate() {
+    if (!$('v-pick').classList.contains('hide') && Date.now() - locTs > 60000) locate(true);
   }
 
   /* ---------- 지금 고른 곳 ---------- */
@@ -970,17 +981,19 @@
     $('hdr').textContent = '오늘 ' + n + '건' + (navigator.onLine ? '' : ' · 연결 끊김(기록은 저장됩니다)');
   }
   function newBuilding() {
+    /* 저절로 잡은 위치는 사무실일 수 있어 새 건물에 붙이지 않는다. 「내 위치」를 직접 누른 지 3분 안일 때만 저장한다. */
+    var at = me && !me.auto && Date.now() - me.ts < 180000 ? me : null;
     var box = document.createElement('section');
     box.innerHTML = '<h2>새 건물 등록</h2><label for="nb-n">건물 이름</label><input type="text" id="nb-n" autocomplete="off">' +
       '<label for="nb-j">동과 지번 (아는 만큼)</label><input type="text" id="nb-j" placeholder="예: 청당동 123-4" autocomplete="off">' +
-      '<p class="msg">' + (me ? '지금 내 위치가 함께 저장됩니다.' : '내 위치를 먼저 누르면 위치도 함께 저장됩니다.') + '</p>' +
+      '<p class="msg">' + (at ? '지금 내 위치가 함께 저장됩니다.' : '내 위치를 먼저 누르면 위치도 함께 저장됩니다.') + '</p>' +
       '<div class="row" style="margin-top:10px"><button type="button" class="btn" id="nb-ok">등록</button><button type="button" class="btn o" id="nb-x">취소</button></div>';
     $('v-pick').appendChild(box); $('newb').disabled = true; $('nb-n').focus();
     $('nb-x').onclick = function () { box.remove(); $('newb').disabled = false; };
     $('nb-ok').onclick = function () {
       var n = $('nb-n').value.trim(), j = $('nb-j').value.trim();
       if (!n && !j) { toast('이름이나 지번 중 하나는 적어 주세요.'); return; }
-      var c = { id: uid(), name: n || j, dong: '', jibun: j, la: me ? me.la : null, lo: me ? me.lo : null, ts: Date.now() };
+      var c = { id: uid(), name: n || j, dong: '', jibun: j, la: at ? at.la : null, lo: at ? at.lo : null, ts: Date.now() };
       st.custom.push(c); persist(); box.remove(); $('newb').disabled = false;
       choose({ custom: c.id, name: c.name, dong: '새 건물', jibun: j });
     };
@@ -991,7 +1004,7 @@
     renderChips(); restore(); renderNow(); hdr(); renderRecs();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});   /* 저장 공간이 모자라도 브라우저가 기록을 지우지 않게 부탁한다. */
     document.querySelector('.tab').onclick = function (e) { var b = e.target.closest('button'); if (b) show(b.dataset.v); };
-    $('loc').onclick = locate;
+    $('loc').onclick = function () { locate(); };
     $('q').oninput = renderList;
     $('cats').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; cat = cat === b.dataset.c ? '' : b.dataset.c; renderList(); };
     $('hos').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; startMark(b.dataset.h); };
@@ -1013,7 +1026,7 @@
     $('recs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.e) edit(b.dataset.e); else if (b.dataset.d) del(b.dataset.d); };
     FF.forEach(function (i) { $(i).oninput = function () { touch(); keep(); }; });
     $('dirset').onclick = dirPick; $('diroff').onclick = dirOff; dirLoad();
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { renderNow(); hdr(); renderPark(); } });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { renderNow(); hdr(); renderPark(); relocate(); } });
     $('marks').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var d = b.dataset; if (d.m) delMark(d.m, b); else if (d.me) markEdit(d.me); else if (d.ma) markAdd(d.ma); else if (d.ms) markSave(d.ms); else if (d.mx) { $('marks').innerHTML = ''; renderRecs(); } };
     $('nowundo').onclick = function () { var m = active(); if (m) delMark(m.id, $('nowundo')); };
     $('camok').onclick = toggleCam;
@@ -1039,6 +1052,7 @@
       layer = L.layerGroup().addTo(map);
       L.control.zoom({ position: 'bottomright' }).addTo(map);
       map.on('moveend', function () { drawPins(); });
+      ['pointerdown', 'touchstart', 'wheel'].forEach(function (n) { $('map').addEventListener(n, function () { mapTouched = true; }, { passive: true }); });
     } else { $('map').classList.add('hide'); }
 
     $('bfile').onchange = function () {
@@ -1053,6 +1067,7 @@
     };
     try { var saved = JSON.parse(localStorage.getItem(BKEY) || 'null'); if (saved && saved.b) setB(saved); } catch (e) {}
     if (!B.length) $('imp').classList.remove('hide');
+    locate(true);
 
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
   }
