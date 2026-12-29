@@ -91,6 +91,8 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 .tel{display:flex;gap:8px;align-items:center}.tel input{flex:1;border:1.5px solid var(--ln);border-radius:12px;padding:11px 12px;background:#fff;min-height:48px}.tel input.gu{border-color:var(--au);background:var(--aul)}.tel a{text-decoration:none}
 .gs{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13.5px;color:#6b4e00}.gs:empty{display:none}.gs button{min-height:40px;padding:0 12px;border-radius:10px;border:1px solid #cdbb91;background:#fff}
 .cand{border-top:1px solid var(--ln);padding:10px 0;margin-top:10px}.cand img{display:block;max-width:100%;border-radius:8px;border:1px solid var(--ln);margin-bottom:6px}.cand small{display:block;color:var(--sub);font-size:13px;margin-bottom:6px}.cand .chips button{padding:0 12px}
+.pk{margin:0;font-size:24px;font-weight:800;line-height:1.35}.pk.off{font-size:16px;font-weight:400;color:var(--sub)}
+#pk-fl{display:grid;grid-template-columns:repeat(4,1fr)}#pk-fl button{padding:0 4px;min-height:48px}
 </style>
 </head>
 <body>
@@ -104,6 +106,13 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <h2>처음 한 번: 건물 목록 가져오기</h2>
   <p class="msg" style="margin-top:0">받으신 건물 목록 파일(buildings.json)을 골라 주세요. 이 휴대폰에만 보관됩니다.</p>
   <label class="btn w" for="bfile" style="margin-top:10px;color:#fff">건물 목록 파일 고르기</label>
+</section>
+<section id="park">
+  <h2>내 차 주차한 곳</h2>
+  <p id="pk-now" class="pk" role="status"></p>
+  <p class="msg" id="pk-when" style="margin:0 0 10px"></p>
+  <div class="chips" id="pk-fl"></div>
+  <div class="row" id="pk-more" style="margin-top:10px"><input type="text" id="pk-spot" placeholder="기둥 번호 (예: B2-14)" autocomplete="off" aria-label="기둥 번호"><button type="button" class="btn o s" id="pk-out">차 뺐음</button></div>
 </section>
 <section>
   <button type="button" class="btn w" id="here">여기서 찍기</button>
@@ -209,7 +218,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 </nav>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="telscan.js?v=22"></script>
-<script src="app.js?v=22"></script>
+<script src="telscan.js?v=23"></script>
+<script src="app.js?v=23"></script>
 </body>
 </html>

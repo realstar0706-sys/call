@@ -223,6 +223,26 @@
     $('hosmsg').textContent = list.length ? '임장완료는 전화번호를 확보한 호실, 임장진행은 현장 기록을 시작한 호실입니다. 숫자는 필요정보 ' + NEED.length + '가지 가운데 모은 수입니다.' : '';
   }
 
+  /* ---------- 주차한 곳 ---------- */
+  /* 층을 누르는 순간의 시각과 함께 이 휴대폰에만 둔다(보내기 파일에는 넣지 않는다). 지하는 위치가 안 잡혀 층은 사람이 누른다.
+     누르기를 잊은 날 어제 층을 오늘 것으로 믿지 않도록, 날짜가 다르면 경고로 보여 준다. */
+  var PFL = ['지상', '지하 1층', '지하 2층', '지하 3층'];
+  function renderPark() {
+    var p = st.park, old = p && ymd(p.ts) !== ymd(Date.now());
+    $('pk-now').textContent = p ? p.fl + (p.spot ? ' · ' + p.spot : '') : '차를 세우고 층을 한 번 눌러 두세요.';
+    $('pk-now').className = p ? 'pk' : 'pk off';
+    $('pk-when').textContent = !p ? '' : (old ? md(p.ts) + ' ' : '오늘 ') + hm(p.ts) + '에 눌렀습니다.' + (old ? ' 오늘 누른 것이 아닙니다. 그 뒤에 차를 옮겼다면 다시 눌러 주세요.' : '');
+    $('pk-when').className = 'msg' + (old ? ' warn' : '');
+    $('pk-fl').innerHTML = PFL.map(function (f) { return '<button type="button" data-f="' + f + '" aria-pressed="' + !!(p && p.fl === f) + '">' + f + '</button>'; }).join('');
+    $('pk-more').classList.toggle('hide', !p);
+    if (document.activeElement !== $('pk-spot')) $('pk-spot').value = p && p.spot || '';
+  }
+  function parkAt(f) {
+    st.park = { fl: f, spot: '', ts: Date.now() };
+    $('pk-spot').value = '';
+    if (persist()) toast('주차 ' + f + ' 기억했습니다.');
+    renderPark();
+  }
   /* ---------- 내 위치 ---------- */
   function locate() {
     if (!navigator.geolocation) { $('locmsg').textContent = '이 브라우저는 위치를 지원하지 않습니다. 이름으로 찾아 주세요.'; return; }
@@ -956,6 +976,10 @@
     $('nowcommon').onclick = function () { var a = active(); if (a) { commit(); goMark(a); } startMark(COMMON); show('rec'); };
     $('nowend').onclick = endTour;
     $('here').onclick = $('nowhere').onclick = hereStart;
+    $('pk-fl').onclick = function (e) { var b = e.target.closest('button'); if (b) parkAt(b.dataset.f); };
+    $('pk-spot').oninput = function () { if (!st.park) return; st.park.spot = $('pk-spot').value.trim(); persist(); renderPark(); };
+    $('pk-out').onclick = function () { delete st.park; $('pk-spot').value = ''; persist(); renderPark(); toast('주차 기록을 지웠습니다.'); };
+    renderPark();
     $('herebox').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var x = findB(b.dataset.i); if (!x || !hereFree()) { renderHere(); return; } hereMove(x); st.here.st = 'ok'; hereDone(); toast(bname(x) + '로 바꿨습니다.'); };
     $('common').onclick = function () { startMark(COMMON); };
     $('mark').onclick = function () { startMark(hoNow()); };
@@ -963,7 +987,7 @@
     $('recs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.e) edit(b.dataset.e); else if (b.dataset.d) del(b.dataset.d); };
     FF.forEach(function (i) { $(i).oninput = function () { touch(); keep(); }; });
     $('dirset').onclick = dirPick; $('diroff').onclick = dirOff; dirLoad();
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { renderNow(); hdr(); } });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { renderNow(); hdr(); renderPark(); } });
     $('marks').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var d = b.dataset; if (d.m) delMark(d.m, b); else if (d.me) markEdit(d.me); else if (d.ma) markAdd(d.ma); else if (d.ms) markSave(d.ms); else if (d.mx) { $('marks').innerHTML = ''; renderRecs(); } };
     $('nowundo').onclick = function () { var m = active(); if (m) delMark(m.id, $('nowundo')); };
     $('camok').onclick = toggleCam;
