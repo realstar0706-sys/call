@@ -479,10 +479,36 @@
     $('common').classList.toggle('on', !!(a && cur && a.bid === cur.id && a.ho === COMMON));
     $('mark').textContent = here(a) ? '✓ ' + a.ho + ' 찍는 중' : (normHo($('ho').value) ? normHo($('ho').value) + '로 시작' : '이 호실로 시작');
     renderPh(); if (!cur) return;
-    /* 카카오맵 도보 길찾기(출발은 카카오맵이 현재 위치로 잡는다): 좌표가 있으면 그 자리로, 없으면 주소 검색으로 연다. */
-    var kb = findB(cur.id), kn = (cur.name || '').replace(/[,\/]/g, ' ').trim() || '목적지';
-    $('kmap').href = kb && kb.la != null ? 'https://map.kakao.com/link/by/walk/' + encodeURIComponent(kn) + ',' + kb.la + ',' + kb.lo
-      : 'https://map.kakao.com/link/search/' + encodeURIComponent(((cur.dong === '새 건물' ? '' : cur.dong + ' ') + (cur.jibun || cur.name)).trim());
+    renderWalk();
+  }
+  /* ---------- 도보 길찾기(카카오맵) ----------
+     by/walk 주소는 출발과 도착이 둘 다 있어야 한다. 하나만 넣으면 카카오맵이 그것을 출발지로 읽는다.
+     그래서 누를 때 지금 위치를 받아 출발지로 넣고, 위치를 못 잡으면 도착지만 넣는 link/to로 연다. */
+  var KM = 'https://map.kakao.com/link/', walkBusy = false;
+  function kpt(n, la, lo) { return encodeURIComponent(String(n || '').replace(/[,\/]/g, ' ').trim() || '목적지') + ',' + la + ',' + lo; }
+  function renderWalk() {
+    var b = findB(cur.id), has = !!(b && b.la != null);
+    $('kmap').href = has ? KM + 'to/' + kpt(cur.name, b.la, b.lo)
+      : KM + 'search/' + encodeURIComponent(((cur.dong === '새 건물' ? '' : cur.dong + ' ') + (cur.jibun || cur.name)).trim());
+    $('kmsg').textContent = has ? '' : '이 건물은 저장된 위치가 없어서 「도보 길찾기」를 누르면 카카오맵 검색 화면이 열립니다.';
+  }
+  function goWalk(e) {
+    var b = cur && findB(cur.id); if (!b || b.la == null) return;   /* 위치가 없으면 링크(검색) 그대로 */
+    e.preventDefault(); if (walkBusy) return;
+    var name = cur.name, to = kpt(name, b.la, b.lo), done = false;
+    function open(from) {
+      if (done) return; done = true; walkBusy = false; $('kmap').textContent = '도보 길찾기';
+      if (!from) toast('지금 위치를 못 잡아 도착지만 넣었습니다. 카카오맵에서 도보를 골라 주세요.');
+      var u = from ? KM + 'by/walk/' + kpt('내 위치', from.la, from.lo) + '/' + to : KM + 'to/' + to, w = window.open(u, '_blank');
+      if (w) { try { w.opener = null; } catch (x) {} } else location.href = u;   /* 새 창이 막히면 이 창에서 연다. */
+    }
+    if (me && Date.now() - me.ts < 30000 && me.acc <= 100) { open(me); return; }
+    if (!navigator.geolocation) { open(null); return; }
+    walkBusy = true; $('kmap').textContent = '위치 찾는 중…';
+    navigator.geolocation.getCurrentPosition(function (p) {
+      open(p.coords.accuracy <= 500 ? { la: p.coords.latitude, lo: p.coords.longitude } : null);
+    }, function () { open(null); }, { enableHighAccuracy: true, timeout: 10000, maximumAge: 15000 });
+    setTimeout(function () { open(null); }, 20000);   /* 권한 창을 그냥 두면 대답이 안 올 수 있다. */
   }
   function startMark(ho) {
     if (!cur) { toast('먼저 건물을 골라 주세요.'); show('pick'); return false; }
@@ -992,6 +1018,7 @@
     $('nowundo').onclick = function () { var m = active(); if (m) delMark(m.id, $('nowundo')); };
     $('camok').onclick = toggleCam;
     $('gomap').onclick = copyKey;
+    $('kmap').onclick = goWalk;
     $('note').oninput = noteInput; $('note').onclick = noteClick; $('n-scan').onclick = scanSaved;
     $('note').addEventListener('change', function (e) { var f = e.target.dataset.f; if (f && cur && e.target.value.trim()) { setTel(cur, hoNow(), f, pretty(e.target.value)); renderNote(); } });
     $('ho').oninput = function () { renderNow(); };
