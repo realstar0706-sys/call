@@ -1,7 +1,7 @@
 /* 앱 화면을 휴대폰에 보관해 신호가 약해도 열리게 한다. */
-var C = 'imjang-v29';
+var C = 'imjang-v30';
 var OCR = 'imjang-ocr-1';   /* 사진 글자 읽는 파일(8MB 남짓). 처음 쓸 때 한 번만 받아 둔다. */
-var SHELL = ['./', 'index.html', 'app.js?v=29', 'danji.js?v=29', 'telscan.js?v=29', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'leaflet/leaflet.css', 'leaflet/leaflet.js'];
+var SHELL = ['./', 'index.html', 'app.js?v=30', 'danji.js?v=30', 'telscan.js?v=30', 'manifest.webmanifest', 'icon.svg', 'icon-192.png', 'leaflet/leaflet.css', 'leaflet/leaflet.js'];
 self.addEventListener('install', function (e) {
   /* 하나가 실패해도 나머지는 보관한다. */
   e.waitUntil(caches.open(C).then(function (c) {
