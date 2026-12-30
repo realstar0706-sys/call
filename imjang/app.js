@@ -29,7 +29,8 @@
   ];
   var cat = '';         // 분류 단추: '' 전체, r 월세, s 매매, y 예비, v 임장함, n 임장 전
   var hasCat = false;
-  var CATS = [['', '전체'], ['t', '확보 대상'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['d', '임장완료'], ['p', '임장진행'], ['n', '임장필요'], ['x', '무임장']];
+  var PX = null;        /* 건물별 피난도·관리실 번호 사진 유무(건물 목록 파일의 px). 옛 파일에는 없다. */
+  var CATS = [['', '전체'], ['f', '사진 필요'], ['t', '확보 대상'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['d', '임장완료'], ['p', '임장진행'], ['n', '임장필요'], ['x', '무임장']];
 
   function load() {
     try { var s = JSON.parse(localStorage.getItem(KEY) || 'null'); if (s && s.recs) return s; } catch (e) {}
@@ -60,6 +61,7 @@
   /* 건물 목록은 인터넷에 올려 두지 않는다. 받은 파일을 한 번 가져오면 이 휴대폰에 보관된다. */
   function setB(d) {
     B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [], vn: x[11] || 0, vt: x[12] || 0, on: x[13] || 0, onh: x[14] || [], tg: x[15] || [], t: (x[15] || []).length }; });
+    PX = d.px || null;
     hasCat = d.b.some(function (x) { return x.length > 13; });
     $('oldfile').classList.toggle('hide', hasCat);
     $('imp').classList.add('hide');
@@ -120,13 +122,59 @@
     if (b.on || b.vt > 0 || b.y > 0 || b.ad) return 'n';
     return 'x';
   }
+  /* ---------- 피난도와 관리실 번호 사진 ----------
+     사장님 요청(12-30): 건물마다 두 사진이 있는지 보이고, 소유주 번호가 있으면 안 찍어도 된다. 소방·전기 같은 안전관리 표지도 관리실 번호 단서로 친다.
+     PX[열쇠] = p 1 피난도 사진 있음 / o 1 관리실 번호 사진 있음, 2 추정 / n 1 관리실 번호가 매물원장에 있음 / a 1 건물 전체 주인 번호를 앎 / w 주인 번호를 아는 우리 매물 수 / m 주인 번호를 모르는 우리 매물 호실.
+     전화번호는 들어 있지 않고, 이 자료는 휴대폰에만 둔다(공개 저장소에 올리지 말 것). st.clue는 현장에서 「찍었음」을 누른 표시. */
+  function clueKey(b) { return b.custom ? 'c:' + b.custom : b.jibun ? bkey(b.dong, b.jibun) : 'b:' + b.i; }
+  function clue(b) {
+    var k = clueKey(b), x = PX && (PX[k] || (b.custom && b.jibun && PX[bkey(b.dong, b.jibun)])) || {}, l = (st.clue || {})[k] || {}, nk = b.custom ? 'c:' + b.custom : bkey(b.dong, b.jibun);
+    var own = {}, any = false, whole = !!x.a, off = !!x.n, N = st.notes || {};
+    if (b.custom || b.jibun) Object.keys(N).forEach(function (q) {
+      if (q.slice(0, q.lastIndexOf('|')) !== nk) return;
+      var t = N[q].tel || {}, ok = function (f) { return t[f] && !t[f].g && digits(t[f].t).length >= 8; };
+      if (ok('office')) off = true;
+      if (ok('owner')) { any = true; if (!N[q].ho || N[q].ho === COMMON) whole = true; (N[q].ho.match(/\d+/g) || []).forEach(function (h) { own[h] = 1; }); }
+    });
+    var miss = (x.m || []).filter(function (h) { return !(dig(h) && own[dig(h)]); });
+    return { k: k, p: x.p ? 1 : l.p ? 2 : 0, o: off ? 3 : x.o === 1 ? 1 : l.o ? 2 : x.o ? 4 : 0, w: (x.w || 0) + (x.m || []).length - miss.length, m: miss, skip: whole || ((x.w > 0 || any) && !miss.length && !b.t) };
+  }
+  var CO = ['없음', '사진 있음', '찍었음', '번호 있음', '사진 있음(추정)'];
+  function clueTags(b) {
+    if (!PX) return '';
+    var c = clue(b);
+    if (c.skip) return '<em class="t ok">주인 번호 있음 · 사진 안 찍어도 됨</em>';
+    return '<em class="t ' + (c.p ? 'ok' : 'g') + '">피난도 ' + CO[c.p] + '</em><em class="t ' + (c.o ? 'ok' : 'g') + '">관리실 ' + CO[c.o] + '</em>' + (c.w && c.m.length ? '<em class="t">주인 번호 ' + c.w + '/' + (c.w + c.m.length) + '</em>' : '');
+  }
+  function clueNeed(b) { var c = clue(b); return c.skip ? '' : !c.p && !c.o ? '둘' : !c.p ? '피' : !c.o ? '관' : ''; }
+  function renderClue() {
+    var b = cur && !isSpot(cur.id) ? findB(cur.id) : null; $('cluebox').classList.toggle('hide', !b); if (!b) return;
+    var c = clue(b), l = (st.clue || {})[c.k] || {};
+    function row(f, name, v) {
+      var can = !v || l[f];   /* 이미 있는 것은 누를 일이 없다. */
+      return '<div class="clr"><span><b>' + name + '</b> <em class="t ' + (v ? 'ok' : 'g') + '">' + (!PX && !v ? '모름' : v === 3 ? '번호를 이미 앎' : CO[v]) + '</em></span>' + (can || v === 4 ? '<button type="button" class="btn s' + (l[f] ? '' : ' o') + '" data-cl="' + f + '" aria-pressed="' + !!l[f] + '">' + (l[f] ? '✓ 찍었음' : '찍었음') + '</button>' : '') + '</div>';
+    }
+    $('cluebox').innerHTML = '<h2>이 건물에서 챙길 사진</h2>' + (c.skip ? '<p class="msg okm">주인 번호가 있어 두 사진은 안 찍어도 됩니다.</p>' : '') + row('p', '피난도', c.p) + row('o', '관리실 번호', c.o) +
+      (c.skip ? '' : (c.m.length ? '<p class="msg">주인 번호를 모르는 우리 매물: ' + esc(c.m.join(', ')) + '</p>' : '') +
+      '<p class="msg">관리실 안내판, 소방·전기·승강기 안전관리 표지도 됩니다. 「건물 공용」을 누르고 찍은 뒤 「찍었음」을 눌러 두세요.</p>') +
+      (PX ? '' : '<p class="msg warn">새 건물 목록을 가져와야 지금까지 있는 사진이 표시됩니다.</p>');
+  }
+  function clueTap(f) {
+    var b = cur && findB(cur.id); if (!b) return;
+    var k = clueKey(b), C = st.clue || (st.clue = {}), l = C[k] || (C[k] = { name: bname(b), dong: b.dong, jibun: b.jibun });
+    if (l[f]) delete l[f]; else l[f] = Date.now();
+    if (!l.p && !l.o) delete C[k];
+    persist(); renderClue(); renderList(); autoSave();
+  }
   function inCat(b, V) {
     if (!cat) return true;
+    if (cat === 'f') return !!PX && stage(b, V) !== 'x' && !!clueNeed(b);
     if ('dpnx'.indexOf(cat) >= 0) return stage(b, V) === cat;
     return b[cat] > 0;
   }
   function renderCats(arr, V) {
     $('cats').innerHTML = CATS.map(function (c) {
+      if (c[0] === 'f' && !PX) return '';
       if (!hasCat && 'rsy'.indexOf(c[0]) >= 0 && c[0]) return '';
       var n = c[0] ? arr.filter(function (b) { var k = cat; cat = c[0]; var ok = inCat(b, V); cat = k; return ok; }).length : arr.length;
       return '<button type="button" data-c="' + c[0] + '" aria-pressed="' + (cat === c[0]) + '">' + c[1] + ' ' + n + '</button>';
@@ -167,6 +215,7 @@
     }
     else if (sg === 'n') t.push('<em class="t n">임장필요</em>');
     else t.push('<em class="t x">무임장</em>');
+    var ct = clueTags(b); if (ct) t.push(ct);
     return t.length ? '<span class="tg">' + t.join('') + '</span>' : '';
   }
   /* 핀은 가까운 목록 15곳만이 아니라, 지금 지도에 보이는 범위의 건물을 모두 그린다(많으면 300곳까지). */
@@ -183,7 +232,7 @@
     arr.forEach(function (b) {
       if (b.la == null) return;
       var sg = stage(b, V), cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
-      var html = '<div class="pin ' + (b.lab ? 'dg' : cls) + (b.t ? ' tg' : '') + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + (b.lab || (sg === 'd' ? '✓' : (n || ''))) + '</div>';
+      var html = cat === 'f' ? '<div class="pin nd">' + clueNeed(b) + '</div>' : '<div class="pin ' + (b.lab ? 'dg' : cls) + (b.t ? ' tg' : '') + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + (b.lab || (sg === 'd' ? '✓' : (n || ''))) + '</div>';
       L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : sg === 'n' ? ' (임장필요)' : ' (무임장)'), zIndexOffset: b.t ? 500 : b.lab ? 400 : sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
         .addTo(layer).on('click', function () { choose(b); });
     });
@@ -208,6 +257,7 @@
 
   /* 고른 건물의 호실 단추: 매물장에 있는 호실과 이미 임장한 호실 */
   function renderHos() {
+    renderClue();
     var el = $('hos'); if (!cur) { el.innerHTML = ''; return; }
     var b = findB(cur.id), V = visits(), v = b ? vOf(b, V) : null, seen = v ? v.hos : {}, list = [], had = {};
     (b && b.hos || []).forEach(function (h) { list.push([h[0], h[1], h[2]]); had[h[0]] = 1; });
@@ -356,7 +406,7 @@
     if (tel) n.tel[f] = { t: tel, ts: Date.now() }; else delete n.tel[f];
     if (tel && why) { n.tel[f].g = 1; n.tel[f].why = why; }
     if (tel && ph) n.tel[f].ph = ph;   /* 어느 사진에서 왔나. 직접 적은 번호에는 없다. */
-    persist();
+    persist(); renderClue();
   }
   function renderNote(keep) {
     $('note').classList.toggle('hide', !cur); if (!cur) return;
@@ -396,7 +446,7 @@
   function noteClick(e) {
     var b = e.target.closest('button'); if (!b || !cur) return;
     var ho = hoNow(), f = b.dataset.f, t = b.dataset.t, d = b.dataset;
-    if (d.ok) { var x = telAt(cur, ho, d.ok).tel[d.ok]; if (x) { delete x.g; x.ok = Date.now(); } persist(); }
+    if (d.ok) { var x = telAt(cur, ho, d.ok).tel[d.ok]; if (x) { delete x.g; x.ok = Date.now(); } persist(); renderClue(); }
     else if (d.no) setTel(cur, ho, d.no, '');
     else if (t) {
       var n = noteAt(cur, ho, true);
@@ -808,6 +858,7 @@
   }
   function payload() {
     return { app: 'imjang', v: 2, exportedAt: new Date().toISOString(), marks: st.marks, records: st.recs, newBuildings: st.custom, notes: noteOut(),
+      clues: Object.keys(st.clue || {}).map(function (k) { return st.clue[k]; }),
       photos: PH.map(function (p) { return { file: p.fn, ts: p.ts, bid: p.bid, name: p.name, dong: p.dong, jibun: p.jibun, ho: p.ho, sent: p.sent || 0 }; }) };
   }
   function asText() {
@@ -1010,6 +1061,7 @@
   function show(v) {
     ['pick', 'rec', 'list'].forEach(function (k) { $('v-' + k).classList.toggle('hide', k !== v); });
     Array.prototype.forEach.call(document.querySelectorAll('.tab button'), function (b) { if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    if (v === 'pick') renderList();
     if (v === 'pick' && map) setTimeout(function () { map.invalidateSize(); }, 50);
     if (v === 'list') renderRecs();
     window.scrollTo(0, 0);
@@ -1069,6 +1121,7 @@
     $('marks').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var d = b.dataset; if (d.m) delMark(d.m, b); else if (d.me) markEdit(d.me); else if (d.ma) markAdd(d.ma); else if (d.ms) markSave(d.ms); else if (d.mx) { $('marks').innerHTML = ''; renderRecs(); } };
     $('nowundo').onclick = function () { var m = active(); if (m) delMark(m.id, $('nowundo')); };
     $('camok').onclick = toggleCam;
+    $('cluebox').onclick = function (e) { var b = e.target.closest('button'); if (b && b.dataset.cl) clueTap(b.dataset.cl); };
     $('gomap').onclick = copyKey;
     $('kmap').onclick = goWalk;
     $('note').oninput = noteInput; $('note').onclick = noteClick; $('n-scan').onclick = scanSaved;
