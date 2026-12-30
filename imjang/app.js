@@ -62,6 +62,7 @@
   function setB(d) {
     B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [], vn: x[11] || 0, vt: x[12] || 0, on: x[13] || 0, onh: x[14] || [], tg: x[15] || [], t: (x[15] || []).length }; });
     PX = d.px || null;
+    putShops();
     hasCat = d.b.some(function (x) { return x.length > 13; });
     $('oldfile').classList.toggle('hide', hasCat);
     $('imp').classList.add('hide');
@@ -79,13 +80,30 @@
     ['G', '탕정지웰시티몰 3단지 G동', '1387', 36.786596, 127.086416], ['H', '탕정지웰시티몰 3단지 H동', '1387', 36.78715, 127.086326],
     ['I', '탕정지웰시티몰 3단지 I동', '1387', 36.787396, 127.087026], ['J', '탕정지웰시티몰 3단지 J동', '1387', 36.787819, 127.08822]
   ].map(function (x) { return { dong: '탕정면 매곡리', la: x[3], lo: x[4], name: x[1], jibun: x[2], use: '단지 상가', fl: '', custom: 'jiwel-' + x[0], lab: x[0], ad: 1, alias: '지월단지내상가지웰시티몰' }; });
+  /* 다른 단지 상가의 실제 자리(danji.js, 12-30 사장님 요청 「전체 다」). 위치를 확인한 상가만 들어 있고, 추정한 자리는 est로 가른다. */
+  var DJ = (window.DANJI || []).map(function (x) { return { dong: x[2], la: x[4], lo: x[5], name: x[1], jibun: x[3], use: x[7] ? '단지 상가 (위치 추정)' : '단지 상가', fl: '', custom: x[0], lab: x[6], dj: 1, est: x[7], more: x[8], alias: '단지내상가' }; });
+  /* 건물 목록에 이미 있는 단지는 점이 단지 한가운데 찍혀 있다. 상가가 하나뿐인 단지는 그 점을 상가 자리로 옮기고(번호와 기록은 그대로) 새 핀을 겹쳐 두지 않는다. 상가가 여럿이면 어느 동의 자료인지 모르므로 점은 그대로 둔다. */
+  function putShops() {
+    var by = {}, row = {};
+    DJ.forEach(function (x) { var k = bkey(x.dong, x.jibun); (by[k] = by[k] || []).push(x); x.row = null; });
+    B.forEach(function (b) { if (b.jibun) row[bkey(b.dong, b.jibun)] = b; });
+    Object.keys(by).forEach(function (k) {
+      var L = by[k], b = row[k]; if (L.length !== 1 || L[0].more) return;
+      if (!b) b = B.filter(function (r) { return !r.jibun && r.la != null && /상가/.test(r.name) && dist(r.la, r.lo, L[0].la, L[0].lo) < 350 && L[0].name.replace(/[\s()]/g, '').indexOf(String(r.dong).replace(/\s+/g, '')) >= 0; })[0];
+      if (!b) return;
+      b.la = L[0].la; b.lo = L[0].lo; b.lab = L[0].lab; b.dj = 1; b.est = L[0].est; b.alias = L[0].name + '단지내상가'; if (!b.use) b.use = L[0].use;
+      L[0].row = b;
+    });
+  }
+  function shops() { return DJ.filter(function (x) { return !x.row || used('c:' + x.custom); }); }
+  function used(id) { var has = function (x) { return x.bid === id; }; return (cur && cur.id === id) || st.marks.some(has) || st.recs.some(has) || PH.some(has) || Object.keys(st.notes || {}).some(function (k) { return has(st.notes[k]); }); }
   /* 건물 목록에 뭉뚱그려 들어 있던 지웰 상가 점(지번 없음). 동별 핀과 겹치므로, 이미 기록을 남긴 것이 아니면 감춘다. */
   function oldDong(b) {
     if (b.jibun || !/^지웰(시티몰)?$/.test(b.dong) || b.la == null || dist(b.la, b.lo, 36.7864, 127.0853) > 600) return false;
     var id = 'b:' + b.i, has = function (x) { return x.bid === id; };
     return !((cur && cur.id === id) || st.marks.some(has) || st.recs.some(has) || PH.some(has) || Object.keys(st.notes || {}).some(function (k) { return st.notes[k].dong === b.dong && !st.notes[k].jibun; }));
   }
-  function allB() { return B.filter(function (b) { return !oldDong(b); }).concat(DONG, st.custom.map(function (c) { return { dong: c.dong || '새 건물', la: c.la, lo: c.lo, name: c.name, jibun: c.jibun || '', use: '직접 등록', fl: '', custom: c.id }; })); }
+  function allB() { return B.filter(function (b) { return !oldDong(b); }).concat(DONG, shops(), st.custom.map(function (c) { return { dong: c.dong || '새 건물', la: c.la, lo: c.lo, name: c.name, jibun: c.jibun || '', use: '직접 등록', fl: '', custom: c.id }; })); }
   function bkey(dong, jibun) { return String(dong || '').split(' ').pop() + '|' + String(jibun || '').replace(/\s+/g, ''); }
   /* 임장 기록이 있는 건물과 호실. 열쇠는 동|지번. */
   function visits() {
@@ -226,13 +244,13 @@
     arr = pinSrc.filter(function (b) { return b.la != null && bd.contains([b.la, b.lo]); });
     if (arr.length > 300) {
       var rank = { p: 0, d: 1, n: 2, x: 3 };
-      arr = arr.map(function (b) { return [b.lab ? -1 : rank[stage(b, V)] * 10 - ((b.r || b.s) ? 5 : 0), b]; }).sort(function (a, b) { return a[0] - b[0]; }).slice(0, 300).map(function (x) { return x[1]; });
+      arr = arr.map(function (b) { return [b.lab && !b.dj ? -1 : b.dj && stage(b, V) === 'x' ? 16 : rank[stage(b, V)] * 10 - ((b.r || b.s) ? 5 : 0), b]; }).sort(function (a, b) { return a[0] - b[0]; }).slice(0, 300).map(function (x) { return x[1]; });
     }
     layer.clearLayers();
     arr.forEach(function (b) {
       if (b.la == null) return;
       var sg = stage(b, V), cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
-      var html = cat === 'f' ? '<div class="pin nd">' + clueNeed(b) + '</div>' : '<div class="pin ' + (b.lab ? 'dg' : cls) + (b.t ? ' tg' : '') + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + (b.lab || (sg === 'd' ? '✓' : (n || ''))) + '</div>';
+      var html = cat === 'f' ? '<div class="pin nd">' + clueNeed(b) + '</div>' : '<div class="pin ' + (b.lab ? 'dg' : cls) + (b.est ? ' est' : '') + (b.t ? ' tg' : '') + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + ((b.dj && !b.custom && (sg === 'd' || n) ? '' : b.lab) || (sg === 'd' ? '✓' : (n || ''))) + '</div>';
       L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : sg === 'n' ? ' (임장필요)' : ' (무임장)'), zIndexOffset: b.t ? 500 : b.lab ? 400 : sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
         .addTo(layer).on('click', function () { choose(b); });
     });
