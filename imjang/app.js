@@ -852,6 +852,45 @@
       }).then(function () { st.dirAt = Date.now(); persist(); dirShow(); cb(true); }, function () { dirShow('마지막 저장이 되지 않았습니다. 「기록과 사진 보내기」로 보내 주세요.'); cb(false); });
     }).catch(function () { cb(false); });
   }
+  /* ---------- 건물 목록 폴더 ---------- */
+  /* PC가 휴대폰의 폴더 하나에 buildings.json을 넣어 준다(싱크싱, 12-30 사장님 결정). 폴더는 한 번만 고르고, 열 때마다 새 판이면 바꾼다. 읽기만 한다.
+     임장 기록이 건물을 차례 번호(b:번호)로 기억하므로, 지금 목록의 차례가 그대로인 파일만 받는다. */
+  var ldir = null, lBusy = false;
+  function sameOrder(a, b) { return b.length >= a.length && a.every(function (x, i) { var y = b[i]; return x[0] === y[0] && x[4] === y[4] && (x[3] === y[3] || (x[1] === y[1] && x[2] === y[2])); }); }
+  function savedB() { try { return JSON.parse(localStorage.getItem(BKEY) || 'null'); } catch (e) { return null; } }
+  function listShow(t) {
+    $('listmsg').textContent = t || (ldir ? '「' + ldir.name + '」 폴더에서 새 목록을 가져옵니다.' + (st.listAt ? ' 마지막 확인 ' + ymd(st.listAt) + ' ' + hm(st.listAt) : '') : '폴더를 한 번 정해 두면 PC가 보낸 새 목록으로 저절로 바뀝니다.');
+    $('listset').textContent = ldir ? '폴더 바꾸기' : '새 목록이 들어오는 폴더 정하기'; $('listoff').classList.toggle('hide', !ldir);
+  }
+  /* 휴대폰이 폴더 허락을 다시 물어야 하면 하루 한 번만 위쪽에 단추를 보인다. */
+  function listAsk(on) { $('listask').classList.toggle('hide', !on || Date.now() - (st.listAt || 0) < 20 * 3600 * 1000); }
+  function listCheck(ask) {
+    if (!ldir || lBusy) return; lBusy = true;
+    var h = ldir, o = { mode: 'read' };
+    (ask ? h.requestPermission(o) : h.queryPermission(o)).then(function (p) {
+      if (p !== 'granted') { listAsk(true); if (ask) listShow('폴더를 읽어도 된다는 허락이 없어 확인하지 못했습니다.'); return; }
+      return h.getFileHandle('buildings.json').then(function (f) { return f.getFile(); }).then(function (f) { return f.text(); }).then(function (t) {
+        var d = JSON.parse(t), old = savedB();
+        if (!d || !d.v || !Array.isArray(d.b) || !d.b.length) throw new Error('shape');
+        st.listAt = Date.now(); persist(); listAsk(false);
+        if (old && old.b && String(d.v) <= String(old.v || '')) { listShow(); if (ask) toast('이미 새 목록입니다.'); return; }
+        if (old && old.b && !sameOrder(old.b, d.b)) { listShow('새 목록의 건물 차례가 지금 목록과 달라 바꾸지 않았습니다. 지금 목록을 그대로 씁니다.'); return; }
+        localStorage.setItem(BKEY, JSON.stringify(d)); setB(d); listShow(); toast('건물 목록이 새것으로 바뀌었습니다. ' + d.b.length + '곳');
+      });
+    }).catch(function (e) {
+      listShow(e && e.name === 'NotFoundError' ? '이 폴더에 아직 건물 목록이 없습니다. PC에서 넘어오면 다시 확인합니다.' : '새 목록을 읽지 못해 지금 목록을 그대로 씁니다. 다음에 열 때 다시 확인합니다.');
+    }).then(function () { lBusy = false; });
+  }
+  function listLoad() {
+    $('listbox').classList.toggle('hide', !window.showDirectoryPicker); if (!window.showDirectoryPicker) return;
+    dirDb('readonly', function (s) { return s.get('list'); }).then(function (h) { ldir = h || null; listShow(); listCheck(); }, function () {});
+  }
+  function listPick() {
+    window.showDirectoryPicker({ id: 'imjang-list', mode: 'read' }).then(function (h) {
+      return dirDb('readwrite', function (s) { s.put(h, 'list'); }).then(function () { ldir = h; listShow(); listCheck(true); });
+    }).catch(function (e) { if (!e || e.name !== 'AbortError') listShow('이 폴더는 쓸 수 없습니다. 다른 폴더를 고르거나 「새 목록으로 바꾸기」로 파일을 골라 주세요.'); });
+  }
+  function listOff() { ldir = null; dirDb('readwrite', function (s) { s.delete('list'); }).catch(function () {}); listAsk(false); listShow(); }
   /* ---------- 사진 ---------- */
   function dbOpen(cb) {
     if (idb) return cb(idb);
@@ -1026,7 +1065,7 @@
     $('recs').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.e) edit(b.dataset.e); else if (b.dataset.d) del(b.dataset.d); };
     FF.forEach(function (i) { $(i).oninput = function () { touch(); keep(); }; });
     $('dirset').onclick = dirPick; $('diroff').onclick = dirOff; dirLoad();
-    document.addEventListener('visibilitychange', function () { if (!document.hidden) { renderNow(); hdr(); renderPark(); relocate(); } });
+    document.addEventListener('visibilitychange', function () { if (!document.hidden) { renderNow(); hdr(); renderPark(); relocate(); listCheck(); } });
     $('marks').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var d = b.dataset; if (d.m) delMark(d.m, b); else if (d.me) markEdit(d.me); else if (d.ma) markAdd(d.ma); else if (d.ms) markSave(d.ms); else if (d.mx) { $('marks').innerHTML = ''; renderRecs(); } };
     $('nowundo').onclick = function () { var m = active(); if (m) delMark(m.id, $('nowundo')); };
     $('camok').onclick = toggleCam;
@@ -1067,6 +1106,7 @@
     };
     try { var saved = JSON.parse(localStorage.getItem(BKEY) || 'null'); if (saved && saved.b) setB(saved); } catch (e) {}
     if (!B.length) $('imp').classList.remove('hide');
+    $('listset').onclick = listPick; $('listoff').onclick = listOff; $('listask').onclick = function () { listCheck(true); }; listLoad();
     locate(true);
 
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});

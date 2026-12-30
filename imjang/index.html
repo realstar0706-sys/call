@@ -108,6 +108,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <p class="msg" style="margin-top:0">받으신 건물 목록 파일(buildings.json)을 골라 주세요. 이 휴대폰에만 보관됩니다.</p>
   <label class="btn w" for="bfile" style="margin-top:10px;color:#fff">건물 목록 파일 고르기</label>
 </section>
+<button type="button" class="btn o w hide" id="listask" style="margin:12px 12px 0;width:calc(100% - 24px)">새 건물 목록 확인하기</button>
 <section id="park">
   <div class="pkh"><h2>내 차 주차한 곳</h2><p id="pk-now" class="pk" role="status"></p></div>
   <p class="msg" id="pk-when"></p>
@@ -211,6 +212,10 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
   <p class="msg" id="impinfo" style="margin-top:0">아직 가져오지 않았습니다.</p>
   <label class="btn o s" for="bfile" style="margin-top:10px">새 목록으로 바꾸기</label>
   <input type="file" id="bfile" accept=".json,application/json" class="hide">
+  <div id="listbox" class="hide" style="border-top:1px solid var(--ln);margin-top:14px;padding-top:12px">
+    <p class="msg" id="listmsg" style="margin:0"></p>
+    <div class="row" style="margin-top:8px"><button type="button" class="btn o s" id="listset">새 목록이 들어오는 폴더 정하기</button><button type="button" class="btn o s hide" id="listoff">그만 쓰기</button></div>
+  </div>
 </section>
 </div>
 </main>
@@ -222,7 +227,7 @@ label{display:block;font-size:14px;color:var(--sub);margin:12px 0 5px}
 </nav>
 
 <script src="leaflet/leaflet.js"></script>
-<script src="telscan.js?v=26"></script>
-<script src="app.js?v=26"></script>
+<script src="telscan.js?v=27"></script>
+<script src="app.js?v=27"></script>
 </body>
 </html>
