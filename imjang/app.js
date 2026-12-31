@@ -142,7 +142,7 @@
   }
   /* ---------- 피난도와 관리실 번호 사진 ----------
      사장님 요청(12-30): 건물마다 두 사진이 있는지 보이고, 소유주 번호가 있으면 안 찍어도 된다. 소방·전기 같은 안전관리 표지도 관리실 번호 단서로 친다.
-     PX[열쇠] = p 1 피난도 사진 있음 / o 1 관리실 번호 사진 있음, 2 추정 / n 1 관리실 번호가 매물원장에 있음 / a 1 건물 전체 주인 번호를 앎 / w 주인 번호를 아는 우리 매물 수 / m 주인 번호를 모르는 우리 매물 호실.
+     PX[열쇠] = p 1 피난도 사진 있음 / o 1 관리실 번호 사진 있음, 2 추정 / n 1 관리실 번호가 매물원장에 있음 / a 1 건물 전체 주인 번호를 앎 / w 주인 번호를 아는 우리 매물 수 / m 주인 번호를 모르는 우리 매물 호실 / x 현장에서 찾아봐도 없던 것(p 피난도, o 관리실).
      전화번호는 들어 있지 않고, 이 자료는 휴대폰에만 둔다(공개 저장소에 올리지 말 것). st.clue는 현장에서 「찍었음」을 누른 표시. */
   function clueKey(b) { return b.custom ? 'c:' + b.custom : b.jibun ? bkey(b.dong, b.jibun) : 'b:' + b.i; }
   function clue(b) {
@@ -155,14 +155,15 @@
       if (ok('owner')) { any = true; if (!N[q].ho || N[q].ho === COMMON) whole = true; (N[q].ho.match(/\d+/g) || []).forEach(function (h) { own[h] = 1; }); }
     });
     var miss = (x.m || []).filter(function (h) { return !(dig(h) && own[dig(h)]); });
-    return { k: k, p: x.p ? 1 : l.p ? 2 : 0, o: off ? 3 : x.o === 1 ? 1 : l.o ? 2 : x.o ? 4 : 0, w: (x.w || 0) + (x.m || []).length - miss.length, m: miss, skip: whole || ((x.w > 0 || any) && !miss.length && !b.t) };
+    var no = String(x.x || '');   /* 현장에서 찾아봐도 없던 것 */
+    return { k: k, p: x.p ? 1 : l.p ? 2 : no.indexOf('p') >= 0 ? 5 : 0, o: off ? 3 : x.o === 1 ? 1 : l.o ? 2 : no.indexOf('o') >= 0 ? 5 : x.o ? 4 : 0, w: (x.w || 0) + (x.m || []).length - miss.length, m: miss, skip: whole || ((x.w > 0 || any) && !miss.length && !b.t) };
   }
-  var CO = ['없음', '사진 있음', '찍었음', '번호 있음', '사진 있음(추정)'];
+  var CO = ['없음', '사진 있음', '찍었음', '번호 있음', '사진 있음(추정)', '현장에 없음'];
   function clueTags(b) {
     if (!PX) return '';
     var c = clue(b);
     if (c.skip) return '<em class="t ok">주인 번호 있음 · 사진 안 찍어도 됨</em>';
-    return '<em class="t ' + (c.p ? 'ok' : 'g') + '">피난도 ' + CO[c.p] + '</em><em class="t ' + (c.o ? 'ok' : 'g') + '">관리실 ' + CO[c.o] + '</em>' + (c.w && c.m.length ? '<em class="t">주인 번호 ' + c.w + '/' + (c.w + c.m.length) + '</em>' : '');
+    return '<em class="t ' + (c.p === 5 ? 'x' : c.p ? 'ok' : 'g') + '">피난도 ' + CO[c.p] + '</em><em class="t ' + (c.o === 5 ? 'x' : c.o ? 'ok' : 'g') + '">관리실 ' + CO[c.o] + '</em>' + (c.w && c.m.length ? '<em class="t">주인 번호 ' + c.w + '/' + (c.w + c.m.length) + '</em>' : '');
   }
   function clueNeed(b) { var c = clue(b); return c.skip ? '' : !c.p && !c.o ? '둘' : !c.p ? '피' : !c.o ? '관' : ''; }
   function renderClue() {
@@ -170,7 +171,7 @@
     var c = clue(b), l = (st.clue || {})[c.k] || {};
     function row(f, name, v) {
       var can = !v || l[f];   /* 이미 있는 것은 누를 일이 없다. */
-      return '<div class="clr"><span><b>' + name + '</b> <em class="t ' + (v ? 'ok' : 'g') + '">' + (!PX && !v ? '모름' : v === 3 ? '번호를 이미 앎' : CO[v]) + '</em></span>' + (can || v === 4 ? '<button type="button" class="btn s' + (l[f] ? '' : ' o') + '" data-cl="' + f + '" aria-pressed="' + !!l[f] + '">' + (l[f] ? '✓ 찍었음' : '찍었음') + '</button>' : '') + '</div>';
+      return '<div class="clr"><span><b>' + name + '</b> <em class="t ' + (v === 5 ? 'x' : v ? 'ok' : 'g') + '">' + (!PX && !v ? '모름' : v === 3 ? '번호를 이미 앎' : CO[v]) + '</em></span>' + (can || v >= 4 ? '<button type="button" class="btn s' + (l[f] ? '' : ' o') + '" data-cl="' + f + '" aria-pressed="' + !!l[f] + '">' + (l[f] ? '✓ 찍었음' : '찍었음') + '</button>' : '') + '</div>';
     }
     $('cluebox').innerHTML = '<h2>이 건물에서 챙길 사진</h2>' + (c.skip ? '<p class="msg okm">주인 번호가 있어 두 사진은 안 찍어도 됩니다.</p>' : '') + row('p', '피난도', c.p) + row('o', '관리실 번호', c.o) +
       (c.skip ? '' : (c.m.length ? '<p class="msg">주인 번호를 모르는 우리 매물: ' + esc(c.m.join(', ')) + '</p>' : '') +
