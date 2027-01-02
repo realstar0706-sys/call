@@ -30,6 +30,7 @@
   var cat = '';         // 분류 단추: '' 전체, r 월세, s 매매, y 예비, v 임장함, n 임장 전
   var hasCat = false;
   var VS = {}, catAuto = true;   /* VS: 건물별로 PC에 정리된 사진의 마지막 촬영일(건물 목록 파일의 vs). catAuto: 분류를 사장님이 고르지 않았다. */
+  var sm = true, smN = 5;   /* sm: 단순한 첫 화면(1-2 사장님 「최대한 단순화」). 예전 화면은 「더 보기」 안에 있다. smN: 첫 화면에 보일 건물 수. */
   var PX = null;        /* 건물별 피난도·관리실 번호 사진 유무(건물 목록 파일의 px). 옛 파일에는 없다. */
   var CATS = [['', '전체'], ['f', '사진 필요'], ['t', '확보 대상'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['d', '임장완료'], ['p', '임장진행'], ['n', '임장필요'], ['x', '무임장']];
 
@@ -179,7 +180,7 @@
     }
     $('cluebox').innerHTML = '<h2>이 건물에서 챙길 사진</h2>' + (c.skip ? '<p class="msg okm">주인 번호가 있어 두 사진은 안 찍어도 됩니다.</p>' : '') + row('p', '피난도', c.p) + row('o', '관리실 번호', c.o) +
       (c.skip ? '' : (c.m.length ? '<p class="msg">주인 번호를 모르는 우리 매물: ' + esc(c.m.join(', ')) + '</p>' : '') +
-      '<p class="msg">관리실 안내판, 소방·전기·승강기 안전관리 표지도 됩니다. 「건물 공용」을 누르고 찍은 뒤 「찍었음」을 눌러 두세요.</p>') +
+      '<p class="msg">관리실 번호는 관리실 안내판이나 소방·전기·승강기 안전관리 표지를 찍으시면 됩니다.</p>') +
       (PX ? '' : '<p class="msg warn">새 건물 목록을 가져와야 지금까지 있는 사진이 표시됩니다.</p>');
   }
   function clueTap(f) {
@@ -217,12 +218,30 @@
     arr = arr.filter(function (b) { return inCat(b, V); });
     pinSrc = pinAll.filter(function (b) { return inCat(b, V); });
     var top = arr.slice(0, q || cat ? 40 : 15);
+    if (sm) { renderSm(arr, V); drawPins(null, V); return; }
     $('blist').innerHTML = top.map(function (b) {
       return '<li><button type="button" data-i="' + esc(b.custom ? 'c:' + b.custom : 'b:' + b.i) + '"><span><b>' + esc(bname(b)) + '</b><small>' +
         esc(b.dong + ' ' + b.jibun) + (b.fl ? ' · 지상 ' + esc(b.fl) + '층 건물' : '') + (b.use ? ' · ' + esc(b.use) : '') + '</small>' + tags(b, V) + '</span>' +
         (me && b.d < 9e8 ? '<i>' + dtxt(b.d) + '</i>' : '') + '</button></li>';
     }).join('') || (q ? '<li><p class="msg">찾는 건물이 없습니다. 아래에서 새로 등록할 수 있습니다.</p></li>' : '');
     drawPins(null, V);
+  }
+  /* 단순한 첫 화면: 가까운 건물 몇 곳의 이름, 거리, 없는 사진만 보인다. */
+  var NW = { '둘': '피난도, 관리실 번호', '피': '피난도', '관': '관리실 번호' };
+  function renderSm(arr, V) {
+    var L = me ? arr.filter(function (b) { return b.d < 9e8; }) : [];
+    $('smh').textContent = PX ? '가까운 찍을 곳' : '가까운 건물';
+    $('blist').innerHTML = L.slice(0, smN).map(function (b) {
+      var n = NW[PX ? clueNeed(b) : ''], sd = shotDay(b);
+      return '<li><button type="button" data-i="' + esc(b.custom ? 'c:' + b.custom : 'b:' + b.i) + '"><span><b>' + esc(bname(b)) + '</b>' + (n ? '<em class="need">' + n + '</em>' : '') +
+        (sd ? '<small>' + +sd.slice(4, 6) + '/' + +sd.slice(6, 8) + '에 다녀온 곳</small>' : '') + '</span><i>' + dtxt(b.d) + '</i></button></li>';
+    }).join('') || (B.length ? '<li><p class="msg">' + (me ? '찍을 곳이 없습니다.' : '위치가 잡히면 가까운 곳부터 나옵니다.') + '</p></li>' : '');
+    $('smore').classList.toggle('hide', L.length <= smN);
+  }
+  function setSm(on) {
+    if (sm === on) return; sm = on; document.body.classList.toggle('sm', on);
+    if (on) { $('q').value = ''; catAuto = true; cat = PX ? 'f' : ''; smN = 5; }
+    renderNow();
   }
   function tags(b, V) {
     var t = [], v = vOf(b, V);
@@ -569,10 +588,11 @@
     renderMap(); renderNote(); renderHere();
     var a = active();
     $('now').classList.toggle('on', !!a);
-    $('now').classList.toggle('hide', !a && !cur);
+    $('now').classList.toggle('hide', !a && (sm || !cur));
+    if (cur) { var cb = findB(cur.id); $('smname').textContent = cur.name; $('smaddr').textContent = [cur.dong, cur.jibun].filter(Boolean).join(' ') + (cb && me && cb.la != null ? ' · ' + dtxt(dist(me.la, me.lo, cb.la, cb.lo)) : ''); }
     $('nowname').textContent = a ? a.name + ' ' + a.ho : (cur ? cur.name : '');
     $('nowsince').textContent = a ? '찍는 중 · ' + hm(a.ts) + '부터 휴대폰으로 찍은 사진이 이 자리로 갑니다' : '사진 시작 전입니다. 호실이나 건물 공용을 누르면 시작합니다';
-    $('nowcommon').classList.toggle('hide', !!(a && a.ho === COMMON));
+    $('nowcommon').classList.toggle('hide', sm || !!(a && a.ho === COMMON));
     $('nowend').classList.toggle('hide', !a);
     $('nowundo').classList.toggle('hide', !a || Date.now() - a.ts > 300000); $('nowundo').dataset.sure = ''; $('nowundo').textContent = '시작 취소';
     $('common').classList.toggle('on', !!(a && cur && a.bid === cur.id && a.ho === COMMON));
@@ -706,7 +726,7 @@
   function endTour() {
     commit();
     if (active()) st.marks.push({ id: uid(), ts: Date.now(), end: 1, bid: '', name: '', dong: '', jibun: '', ho: '', la: null, lo: null, acc: null });
-    persist(); renderNow(); renderHos(); show('list');
+    persist(); renderNow(); renderHos(); show(sm ? 'pick' : 'list');
     autoSave(true, function (ok) { toast(ok ? '임장을 끝냈습니다. 기록을 PC 폴더에 저장했습니다.' : '임장을 끝냈습니다. 「기록과 사진 보내기」로 기록 파일을 PC에 보내 주세요.'); });
   }
 
@@ -964,11 +984,31 @@
         st.listAt = Date.now(); persist(); listAsk(false);
         if (old && old.b && String(d.v) <= String(old.v || '')) { listShow(); if (ask) toast('이미 새 목록입니다.'); return; }
         if (old && old.b && !sameOrder(old.b, d.b)) { listShow('새 목록의 건물 차례가 지금 목록과 달라 바꾸지 않았습니다. 지금 목록을 그대로 씁니다.'); return; }
+        if (old && old.pv > String(d.v)) { d.px = old.px; d.vs = old.vs; d.pv = old.pv; }
         localStorage.setItem(BKEY, JSON.stringify(d)); setB(d); listShow(); toast('건물 목록이 새것으로 바뀌었습니다. ' + d.b.length + '곳');
       });
     }).catch(function (e) {
       listShow(e && e.name === 'NotFoundError' ? '이 폴더에 아직 건물 목록이 없습니다. PC에서 넘어오면 다시 확인합니다.' : '새 목록을 읽지 못해 지금 목록을 그대로 씁니다. 다음에 열 때 다시 확인합니다.');
     }).then(function () { lBusy = false; });
+  }
+  /* 사장님이 폴더를 정하지 않아도 되게, 사진 유무(px)와 다녀온 날(vs)만 담은 링크를 한 번 누르면 바뀐다.
+     자료는 주소의 # 뒤에 있어 인터넷으로 나가지 않는다. 건물 목록(b)은 건드리지 않고, 더 새것일 때만 받는다. */
+  function linkLoad() {
+    var m = /^#px=([\w-]+)$/.exec(location.hash); if (!m) return;
+    history.replaceState(null, '', location.pathname + location.search);
+    var old = savedB(); if (!old || !old.b) { toast('건물 목록이 아직 없어 바꾸지 못했습니다.'); return; }
+    Promise.resolve().then(function () {
+      var s = atob(m[1].replace(/-/g, '+').replace(/_/g, '/')), u = new Uint8Array(s.length); for (var i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+      return new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).json();
+    }).then(function (d) {
+      var ob = function (x) { return x && typeof x === 'object' && !Array.isArray(x); };
+      if (!ob(d) || !/^\d{4}-\d\d-\d\d[a-z]?$/.test(d.v) || d.v.slice(0, 10) > ymd(Date.now() + 864e5) || !ob(d.px) || !ob(d.vs) ||
+        !Object.keys(d.px).every(function (k) { var x = d.px[k]; return ob(x) && (x.m === undefined || (Array.isArray(x.m) && x.m.every(function (h) { return typeof h === 'string'; }))); }) ||
+        !Object.keys(d.vs).every(function (k) { return /^\d{8}$/.test(d.vs[k]); })) throw new Error('shape');
+      if (d.v <= String(old.pv || old.v || '')) { toast('이미 새것입니다.'); return; }
+      old.px = d.px; old.vs = d.vs; old.pv = d.v;
+      localStorage.setItem(BKEY, JSON.stringify(old)); setB(old); toast('찍을 곳을 새것으로 바꿨습니다.');
+    }).catch(function () { toast('링크를 읽지 못해 지금 것을 그대로 씁니다.'); });
   }
   function listLoad() {
     $('listbox').classList.toggle('hide', !window.showDirectoryPicker); if (!window.showDirectoryPicker) return;
@@ -1097,8 +1137,8 @@
 
   /* ---------- 화면 ---------- */
   function show(v) {
-    ['pick', 'rec', 'list'].forEach(function (k) { $('v-' + k).classList.toggle('hide', k !== v); });
-    Array.prototype.forEach.call(document.querySelectorAll('.tab button'), function (b) { if (b.dataset.v === v) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
+    ['pick', 'rec', 'list', 'more'].forEach(function (k) { $('v-' + k).classList.toggle('hide', k !== v); });
+    Array.prototype.forEach.call(document.querySelectorAll('.tab button'), function (b) { if ((b.dataset.v === 'home') === (sm && v !== 'more' && v !== 'list')) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); });
     if (v === 'pick') renderList();
     if (v === 'pick' && map) setTimeout(function () { map.invalidateSize(); }, 50);
     if (v === 'list') renderRecs();
@@ -1132,7 +1172,10 @@
     var a0 = active(); if (a0 && !(st.draft && st.draft.edit)) goMark(a0); else if (cur) $('ho').value = cur.ho && cur.ho !== COMMON ? cur.ho : '';
     renderChips(); restore(); renderNow(); hdr(); renderRecs();
     if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(function () {});   /* 저장 공간이 모자라도 브라우저가 기록을 지우지 않게 부탁한다. */
-    document.querySelector('.tab').onclick = function (e) { var b = e.target.closest('button'); if (b) show(b.dataset.v); };
+    document.querySelector('.tab').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; if (b.dataset.v === 'home') { setSm(true); show('pick'); } else show('more'); };
+    $('v-more').onclick = function (e) { var b = e.target.closest('button'); if (b) { setSm(false); show(b.dataset.go); } };
+    $('smback').onclick = function () { show('pick'); }; $('smfull').onclick = function () { setSm(false); show('rec'); };
+    $('smore').onclick = function () { smN += 15; renderList(); };
     $('loc').onclick = function () { locate(); };
     $('q').oninput = renderList;
     $('cats').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; cat = cat === b.dataset.c && !(catAuto && $('q').value.trim()) ? '' : b.dataset.c; catAuto = false; renderList(); };
@@ -1198,6 +1241,7 @@
     try { var saved = JSON.parse(localStorage.getItem(BKEY) || 'null'); if (saved && saved.b) setB(saved); } catch (e) {}
     if (!B.length) $('imp').classList.remove('hide');
     $('listset').onclick = listPick; $('listoff').onclick = listOff; $('listask').onclick = function () { listCheck(true); }; listLoad();
+    linkLoad(); window.addEventListener('hashchange', linkLoad);
     locate(true);
 
     if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(function () {});
