@@ -29,6 +29,7 @@
   ];
   var cat = '';         // 분류 단추: '' 전체, r 월세, s 매매, y 예비, v 임장함, n 임장 전
   var hasCat = false;
+  var VS = {}, catAuto = true;   /* VS: 건물별로 PC에 정리된 사진의 마지막 촬영일(건물 목록 파일의 vs). catAuto: 분류를 사장님이 고르지 않았다. */
   var PX = null;        /* 건물별 피난도·관리실 번호 사진 유무(건물 목록 파일의 px). 옛 파일에는 없다. */
   var CATS = [['', '전체'], ['f', '사진 필요'], ['t', '확보 대상'], ['r', '월세'], ['s', '매매'], ['y', '예비'], ['d', '임장완료'], ['p', '임장진행'], ['n', '임장필요'], ['x', '무임장']];
 
@@ -61,7 +62,8 @@
   /* 건물 목록은 인터넷에 올려 두지 않는다. 받은 파일을 한 번 가져오면 이 휴대폰에 보관된다. */
   function setB(d) {
     B = d.b.map(function (x, i) { return { i: i, dong: x[0], la: x[1], lo: x[2], name: x[3], jibun: x[4], use: x[5], fl: x[6], r: x[7] || 0, s: x[8] || 0, y: x[9] || 0, hos: x[10] || [], vn: x[11] || 0, vt: x[12] || 0, on: x[13] || 0, onh: x[14] || [], tg: x[15] || [], t: (x[15] || []).length }; });
-    PX = d.px || null;
+    PX = d.px || null; VS = d.vs || {};
+    if (catAuto) cat = PX ? 'f' : '';   /* 열면 「사진 필요」부터 보인다(1-2 사장님 결정). */
     putShops();
     hasCat = d.b.some(function (x) { return x.length > 13; });
     $('oldfile').classList.toggle('hide', hasCat);
@@ -134,9 +136,11 @@
      n 임장필요: 아무것도 하지 않았고 온라인 임장만 된 상태(공부용 자료에 실려 사장님 눈에 한 번 이상 보였다. 매물장에 올린 줄도 본 것으로 친다), 또는 다른 부동산이 광고한 적이 있다(끝난 광고도 포함, 예비매물 수 y).
      x 무임장: 온라인 임장도 하지 않았고 건물 기초정보만 있다.
      건물은 매물장 줄이 모두 완료면 완료, 일부만 완료이거나 앱 기록이 있으면 진행, 아니면 필요. */
+  /* 수첩에서 누르지 않았어도 PC에 정리된 사진이 있으면 다녀온 곳이다(1-2). */
+  function shotDay(b) { return VS[clueKey(b)] || (b.custom && !/^jiwel-/.test(b.custom) && b.jibun && VS[bkey(b.dong, b.jibun)]) || ''; }
   function stage(b, V) {
     if (b.vt > 0 && b.vn >= b.vt) return 'd';
-    if (b.vn > 0 || vOf(b, V)) return 'p';
+    if (b.vn > 0 || vOf(b, V) || shotDay(b)) return 'p';
     if (b.on || b.vt > 0 || b.y > 0 || b.ad) return 'n';
     return 'x';
   }
@@ -186,7 +190,7 @@
     persist(); renderClue(); renderList(); autoSave();
   }
   function inCat(b, V) {
-    if (!cat) return true;
+    if (!cat || (catAuto && $('q').value.trim())) return true;   /* 이름으로 찾을 때는 저절로 켜진 「사진 필요」가 건물을 가리지 않는다. */
     if (cat === 'f') return !!PX && stage(b, V) !== 'x' && !!clueNeed(b);
     if ('dpnx'.indexOf(cat) >= 0) return stage(b, V) === cat;
     return b[cat] > 0;
@@ -195,8 +199,8 @@
     $('cats').innerHTML = CATS.map(function (c) {
       if (c[0] === 'f' && !PX) return '';
       if (!hasCat && 'rsy'.indexOf(c[0]) >= 0 && c[0]) return '';
-      var n = c[0] ? arr.filter(function (b) { var k = cat; cat = c[0]; var ok = inCat(b, V); cat = k; return ok; }).length : arr.length;
-      return '<button type="button" data-c="' + c[0] + '" aria-pressed="' + (cat === c[0]) + '">' + c[1] + ' ' + n + '</button>';
+      var n = c[0] ? arr.filter(function (b) { var k = cat, u = catAuto; cat = c[0]; catAuto = false; var ok = inCat(b, V); cat = k; catAuto = u; return ok; }).length : arr.length;
+      return '<button type="button" data-c="' + c[0] + '" aria-pressed="' + ((catAuto && $('q').value.trim() ? '' : cat) === c[0]) + '">' + c[1] + ' ' + n + '</button>';
     }).join('');
   }
   function renderList() {
@@ -231,6 +235,7 @@
     else if (sg === 'p') {
       var hs = v ? Object.keys(v.hos) : [], sum = hs.reduce(function (a, h) { return a + got(v.hos[h]); }, 0);
       t.push('<em class="t a">임장진행' + (b.vn ? ' · 완료 ' + b.vn + '/' + b.vt : '') + (hs.length ? ' · 수집 ' + sum + '/' + hs.length * NEED.length : '') + '</em>');
+      var sd = shotDay(b); if (sd) t.push('<em class="t a">사진 ' + +sd.slice(4, 6) + '/' + +sd.slice(6, 8) + '</em>');
     }
     else if (sg === 'n') t.push('<em class="t n">임장필요</em>');
     else t.push('<em class="t x">무임장</em>');
@@ -251,7 +256,7 @@
     arr.forEach(function (b) {
       if (b.la == null) return;
       var sg = stage(b, V), cls = (b.r || b.s) ? 'our' : (b.y ? 'yb' : 'no'), n = (b.r || 0) + (b.s || 0);
-      var html = cat === 'f' ? '<div class="pin nd">' + clueNeed(b) + '</div>' : '<div class="pin ' + (b.lab ? 'dg' : cls) + (b.est ? ' est' : '') + (b.t ? ' tg' : '') + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + ((b.dj && !b.custom && (sg === 'd' || n) ? '' : b.lab) || (sg === 'd' ? '✓' : (n || ''))) + '</div>';
+      var html = cat === 'f' && clueNeed(b) ? '<div class="pin nd">' + clueNeed(b) + '</div>' : '<div class="pin ' + (b.lab ? 'dg' : cls) + (b.est ? ' est' : '') + (b.t ? ' tg' : '') + (sg === 'd' ? ' vis' : sg === 'p' ? ' prog' : '') + '">' + ((b.dj && !b.custom && (sg === 'd' || n) ? '' : b.lab) || (sg === 'd' ? '✓' : (n || ''))) + '</div>';
       L.marker([b.la, b.lo], { title: bname(b) + (sg === 'd' ? ' (임장완료)' : sg === 'p' ? ' (임장진행)' : sg === 'n' ? ' (임장필요)' : ' (무임장)'), zIndexOffset: b.t ? 500 : b.lab ? 400 : sg === 'p' ? 300 : (n ? 200 : 0), icon: L.divIcon({ className: '', iconSize: [26, 26], html: html }) })
         .addTo(layer).on('click', function () { choose(b); });
     });
@@ -330,16 +335,30 @@
         else meMarker.setLatLng([me.la, me.lo]);
         if (!auto || !(mapTouched || $('q').value.trim())) map.setView([me.la, me.lo], 17);
       }
-      renderList();
+      leftCheck(); renderList();
     }, function (e) {
       if (seq !== locSeq) return;
       $('locmsg').className = 'msg warn';
       $('locmsg').textContent = e.code === 1 ? '위치 권한이 꺼져 있습니다. 주소창 왼쪽 자물쇠에서 위치를 허용해 주세요.' : '위치를 찾지 못했습니다. 「내 위치」를 다시 누르거나 이름으로 찾아 주세요.';
     }, { enableHighAccuracy: true, timeout: 12000, maximumAge: 15000 });
   }
+  /* 찍던 건물에서 멀어졌으면 그 자리를 끝낸다: 한 번 누르고 잊어도 다음 건물 사진이 앞 건물로 가지 않게(1-2).
+     PC도 사진의 촬영 위치로 한 번 더 거른다. 위치가 흐리면 아무것도 하지 않는다. */
+  var LEFT = 120;
+  function leftCheck() {
+    var a = active(); if (!a || !me || hereBusy || isSpot(a.bid) || me.acc > 50 || Date.now() - a.ts < 60000) return;
+    var b = findB(a.bid), at = [];
+    if (b && b.la != null) at.push([b.la, b.lo]);
+    if (a.la != null && a.acc <= 100) at.push([a.la, a.lo]);
+    if (!at.length || at.some(function (p) { return dist(me.la, me.lo, p[0], p[1]) <= LEFT + me.acc; })) return;
+    commit();
+    st.marks.push({ id: uid(), ts: Date.now(), end: 1, auto: 1, bid: '', name: '', dong: '', jibun: '', ho: '', la: null, lo: null, acc: null });
+    persist(); renderNow(); renderHos(); renderRecs(); autoSave();
+    toast(a.name + '에서 멀어져 그 자리를 끝냈습니다.');
+  }
   /* 화면을 끄지 않고 다른 앱에 다녀온 경우: 건물 화면이 보이고 1분이 지났을 때만 다시 찾는다. */
   function relocate() {
-    if (!$('v-pick').classList.contains('hide') && Date.now() - locTs > 60000) locate(true);
+    if ((active() || !$('v-pick').classList.contains('hide')) && Date.now() - locTs > 60000) locate(true);
   }
 
   /* ---------- 지금 고른 곳 ---------- */
@@ -682,7 +701,7 @@
       : '위치를 찾지 못해 시각만 적었습니다. 간판이나 건물 이름을 한 장 찍어 주세요. 위치 권한이 꺼져 있으면 주소창 왼쪽 단추에서 켤 수 있습니다.';
     box.innerHTML = '<p class="msg" style="margin:0" role="status">' + esc(t) + '</p>' + (free && !wait ? '<ul class="list">' + rest.slice(0, 4).map(function (x) {
       return '<li><button type="button" data-i="' + esc(bidOf(x.b)) + '"><span><b>' + esc(bname(x.b)) + '</b><small>' + esc((x.b.dong + ' ' + x.b.jibun).trim()) + '</small></span><i>' + dtxt(x.d) + '</i></button></li>';
-    }).join('') + '</ul>' : '') + '<p class="msg" style="margin:8px 0 0">호실에 들어가면 문의 호수 표시를 첫 장으로 찍어 주세요.</p>';
+    }).join('') + '</ul>' : '') + '<p class="msg" style="margin:8px 0 0">호실에서는 문의 호수 표시도 한 장 찍어 주세요. 순서는 상관없습니다.</p>';
   }
   function endTour() {
     commit();
@@ -804,7 +823,7 @@
     var ms = st.marks.slice().sort(function (a, b) { return b.ts - a.ts; });
     if (!$('marks').querySelector('.mked')) $('marks').innerHTML = ms.slice(0, 60).map(function (m, i) {
       var to = i ? ms[i - 1].ts : 0, same = to && ymd(to) === ymd(m.ts) && to - m.ts < CAP;
-      return '<div class="rec" data-k="' + esc(m.id) + '"><b>' + (m.end ? '임장 끝' : esc(m.name + ' ' + m.ho)) + '</b><p>' + esc(ymd(m.ts) + ' ' + hm(m.ts) + (m.end ? '' : same ? ' ~ ' + hm(to) + ' 사진' : ' 시작')) + (m.cam ? ' · 평소 카메라로 찍음' : '') + '</p>' +
+      return '<div class="rec" data-k="' + esc(m.id) + '"><b>' + (m.end ? (m.auto ? '자리 끝 (멀어져서 저절로)' : '임장 끝') : esc(m.name + ' ' + m.ho)) + '</b><p>' + esc(ymd(m.ts) + ' ' + hm(m.ts) + (m.end ? '' : same ? ' ~ ' + hm(to) + ' 사진' : ' 시작')) + (m.cam ? ' · 평소 카메라로 찍음' : '') + '</p>' +
         '<div class="row">' + (m.end ? '' : '<button type="button" data-me="' + esc(m.id) + '">시각·호실 고치기</button><button type="button" data-ma="' + esc(m.id) + '">뒤에 하나 넣기</button>') + '<button type="button" data-m="' + esc(m.id) + '">지우기</button></div></div>';
     }).join('') || '<p class="msg" style="margin:0">아직 시작한 호실이 없습니다.</p>';
     $('mh').textContent = '사진 자리 ' + st.marks.filter(function (m) { return !m.end; }).length + '곳';
@@ -1116,7 +1135,7 @@
     document.querySelector('.tab').onclick = function (e) { var b = e.target.closest('button'); if (b) show(b.dataset.v); };
     $('loc').onclick = function () { locate(); };
     $('q').oninput = renderList;
-    $('cats').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; cat = cat === b.dataset.c ? '' : b.dataset.c; renderList(); };
+    $('cats').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; cat = cat === b.dataset.c && !(catAuto && $('q').value.trim()) ? '' : b.dataset.c; catAuto = false; renderList(); };
     $('hos').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; startMark(b.dataset.h); };
     if (cur) renderHos();
     $('blist').onclick = function (e) { var b = e.target.closest('button'); if (!b) return; var x = findB(b.dataset.i); if (x) choose(x); };
